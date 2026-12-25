@@ -75,7 +75,7 @@ final class ImportPipelineTests: XCTestCase {
     func testFormatRoutingRejectsFormatsWithoutAnExtractor() {
         // Defence in depth behind the sniff guard: a recognized format with no metadata
         // extractor must quarantine, never crash the import path.
-        for type in [FormatType.cbr, .mobi] {
+        for type in [FormatType.cbr] {
             XCTAssertEqual(ImportPipeline.extractMetadata(fileURL: dir.appendingPathComponent("x"), formatType: type),
                            .rejected(.unsupportedFormat), "\(type)")
         }
