@@ -25,6 +25,23 @@ final class EPUBMetadataExtractorTests: XCTestCase {
         XCTAssertNotNil(coverData)
     }
 
+    /// Publishers often leave the ISBN unlabelled beside the package UUID.
+    func testSeveralIdentifiersAreAllKeptInTheirOwnForm() throws {
+        let url = try Fixtures.makeEPUB(title: "Many", author: "X", isbn: nil, identifiersXML: """
+            <dc:identifier id="uid">urn:uuid:6F9619FF-8B86-D011-B42D-00C04FC964FF</dc:identifier>
+            <dc:identifier>9780306406157</dc:identifier>
+            <dc:identifier>com.example.x</dc:identifier>
+            """, dir: dir)
+        guard case let .extracted(meta, _) = EPUBMetadataExtractor.extract(fileURL: url) else {
+            return XCTFail("expected extraction")
+        }
+        XCTAssertEqual(meta.identifiers, [
+            BookIdentifier(type: "uuid", value: "6f9619ff-8b86-d011-b42d-00c04fc964ff"),
+            BookIdentifier(type: "isbn", value: "9780306406157"),
+            BookIdentifier(type: "other", value: "com.example.x"),
+        ])
+    }
+
     func testAuthorSortHandlesCompoundSurnames() {
         XCTAssertEqual(EPUBMetadataExtractor.makeAuthorSort("Ursula K. Le Guin"), "Le Guin, Ursula K.")
         XCTAssertEqual(EPUBMetadataExtractor.makeAuthorSort("John von Neumann"), "von Neumann, John")
