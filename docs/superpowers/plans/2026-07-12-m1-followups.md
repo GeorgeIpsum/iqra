@@ -173,6 +173,17 @@ From the fable final review of `m4-pdf-comics` (2f47d2c..fix). The one
 merge-blocking Important (synchronous CBZ extraction on the MainActor) was
 fixed before merge. These were triaged as post-merge follow-ups:
 
+**ALL DONE (2026-12-25, branch `m4-hardening`, plan
+`2026-12-25-m4-hardening.md`)** — manga direction + partial eviction
+`43a08db` (manifest is now versioned, so old caches re-extract); `fatalError`
+routing `505fd10` (there were two); quad filter, `PlatformColor`, `deinit`
+cancel `ac76623` (the off-page quads were `[inf × 8]` from a null rect, not
+zero-area — worse than triaged); decode-failure placeholder + manga arrow keys
+`2e46a78`; `canSelectText` and CFI comments `2cdca16`; EPUB search
+`spineIndex` `683498b`. The `deinit` cancel is inert while the search task
+captures `self` strongly; it is hygiene only. The bullets below are kept for
+the record.
+
 - **Manga / RTL reading direction unreachable:** `ComicInfoParser`
   (`ComicExtractor.swift`) hardcodes `readingDirection = "ltr"` and never
   reads ComicRack's `Manga` field, so `ComicReaderView`'s RTL layout
@@ -209,7 +220,36 @@ fixed before merge. These were triaged as post-merge follow-ups:
   — harmless today (EPUB `goTo` uses only the cfi) but a lurking wrong value
   if anything later reads `hit.locator.spineIndex` for EPUB.
 
+## Manual smoke test — M4 macOS pass RUN (2026-12-25)
+
+Driven through the real sandboxed macOS build. **Passed:** PDF opens and
+restores to a non-zero page; Next/Previous, progress %, thumbnail bar; in-PDF
+links; outline TOC lists and jumps; select → color bar → highlight → note
+editor; annotations list shows and navigates back; quit + relaunch restores
+page, highlights and bookmark; CBZ import via the picker; comic pages,
+bookmark, restore to a non-zero page after relaunch; no Find/Appearance chrome
+on a comic.
+
+**Bugs found and fixed:** Contents / Annotations / Find sheets collapsed to
+title + Done on macOS (no intrinsic size) and the PDF selection bar was
+vertically mirrored (the named risk was real) — both `09250d9`; comic reader
+title was the managed file's UUID — `ce7667b` + `2cdca16`.
+
+**Checked after the hardening pass:** comic title reads correctly; a v1 comic
+cache re-extracts at schema v2; with the cached manifest hand-set to `rtl` the
+pager lays out right-to-left, restores, and Next advances; a hand-corrupted
+cached page shows the "Couldn't load this page" placeholder.
+
+**Still owed:** in-book Find end-to-end (PDF and EPUB — submit a query, tap a
+hit); arrow-key paging (PDF, EPUB, and left-advances in a manga); a real
+`<Manga>YesAndRightToLeft</Manga>` CBZ imported through the app, including
+swipe direction; memory and first-open on a 200+ MB comic; the whole pass on
+iOS.
+
 ## Manual smoke test — M4 OWED (PDF + CBZ), with reviewer-named checks
+
+(Original checklist, kept for the iOS pass. macOS status is in the section
+above.)
 
 Unrun by design (agents skip). On **macOS + iOS**: import a **PDF** → it
 renders; page forward/back (arrows/swipe); thumbnail scrubber jumps pages;
