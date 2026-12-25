@@ -129,9 +129,12 @@ public struct ReaderTheme: Codable, Equatable, Sendable {
     }
     public static let light = ReaderTheme(background: "#ffffff", foreground: "#1a1a1a")
     public static let sepia = ReaderTheme(background: "#f4ecd8", foreground: "#5b4636")
+    public static let grey  = ReaderTheme(background: "#3a3a3c", foreground: "#e0e0e0")
     public static let dark  = ReaderTheme(background: "#121212", foreground: "#d6d6d6")
+    public static let black = ReaderTheme(background: "#000000", foreground: "#c8c8c8")
 }
 
+/// What a navigator is told to show. What the user chose is `ReadingPreferences`.
 public struct ReaderSettings: Codable, Equatable, Sendable {
     public var fontSizePercent: Int
     public var fontFamily: String?
@@ -139,12 +142,15 @@ public struct ReaderSettings: Codable, Equatable, Sendable {
     public var justify: Bool
     public var theme: ReaderTheme
     public var flow: Flow
+    public var pdfTwoPage: Bool
     public enum Flow: String, Codable, Sendable { case paginated, scrolled }
 
     public init(fontSizePercent: Int = 100, fontFamily: String? = nil, lineHeight: Double = 1.4,
-                justify: Bool = false, theme: ReaderTheme = .light, flow: Flow = .paginated) {
+                justify: Bool = false, theme: ReaderTheme = .light, flow: Flow = .paginated,
+                pdfTwoPage: Bool = false) {
         self.fontSizePercent = fontSizePercent; self.fontFamily = fontFamily
         self.lineHeight = lineHeight; self.justify = justify; self.theme = theme; self.flow = flow
+        self.pdfTwoPage = pdfTwoPage
     }
     public static let `default` = ReaderSettings()
 }
