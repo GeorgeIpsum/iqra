@@ -40,7 +40,7 @@ enum Fixtures {
 
     static func makeEPUB(title: String, author: String, isbn: String?, language: String = "en",
                          coverJPEG: Data? = nil, encrypted: Bool = false, encryptionXML: String? = nil,
-                         dir: URL) throws -> URL {
+                         identifiersXML: String? = nil, dir: URL) throws -> URL {
         let url = dir.appendingPathComponent(UUID().uuidString + ".epub")
         let archive = try Archive(url: url, accessMode: .create, pathEncoding: nil)
         func add(_ name: String, _ text: String) throws {
@@ -69,7 +69,10 @@ enum Fixtures {
         let coverManifest = coverJPEG != nil
             ? #"<item id="cover-image" href="cover.jpg" media-type="image/jpeg"/>"# : ""
         let coverMeta = coverJPEG != nil ? #"<meta name="cover" content="cover-image"/>"# : ""
+        // `identifiersXML` replaces every <dc:identifier>, the package's own UUID included.
         let isbnXML = isbn.map { #"<dc:identifier opf:scheme="ISBN">\#($0)</dc:identifier>"# } ?? ""
+        let identifiers = identifiersXML
+            ?? #"<dc:identifier id="uid">urn:uuid:\#(UUID().uuidString)</dc:identifier>"# + isbnXML
         try add("OEBPS/content.opf", """
             <?xml version="1.0"?>
             <package xmlns="http://www.idpf.org/2007/opf" xmlns:opf="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
@@ -77,8 +80,7 @@ enum Fixtures {
                 <dc:title>\(title)</dc:title>
                 <dc:creator>\(author)</dc:creator>
                 <dc:language>\(language)</dc:language>
-                <dc:identifier id="uid">urn:uuid:\(UUID().uuidString)</dc:identifier>
-                \(isbnXML)
+                \(identifiers)
                 <dc:description>Fixture description.</dc:description>
                 \(coverMeta)
               </metadata>

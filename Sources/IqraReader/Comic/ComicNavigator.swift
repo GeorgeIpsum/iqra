@@ -37,6 +37,10 @@ import Observation
             delegate?.navigator(didFail: "Couldn't open comic: \(error)")
             return
         }
+        guard !manifest.pages.isEmpty else {
+            delegate?.navigator(didFail: "This comic has no pages.")
+            return
+        }
         readingDirection = manifest.readingDirection
         pages = manifest.pages.map { PageRef(index: $0.index, url: dir.appendingPathComponent($0.fileName)) }
         // No title: the navigator is handed the managed copy ("<formatID>.cbz"), whose file name
@@ -55,8 +59,9 @@ import Observation
 
     private func emitRelocate() {
         guard !pages.isEmpty else { return }
-        let denom = Double(max(1, pages.count - 1))
+        // The only page of a one-page comic is also its last.
+        let progression = pages.count > 1 ? Double(currentIndex) / Double(pages.count - 1) : 1
         delegate?.navigator(didRelocate: Locator(spineIndex: currentIndex, cfi: nil,
-                                                 totalProgression: Double(currentIndex) / denom))
+                                                 totalProgression: progression))
     }
 }

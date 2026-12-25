@@ -276,6 +276,47 @@ final class ImportPipelineTests: XCTestCase {
         XCTAssertNotNil(unwrapped["message"] as String?)
     }
 
+    func testReimportClearsOldEntriesForThatPath() throws {
+        let path = dir.appendingPathComponent("a.epub"), elsewhere = dir.appendingPathComponent("b.epub")
+        for url in [path, elsewhere] {
+            try Data("junk".utf8).write(to: url)
+            XCTAssertEqual(try pipeline.importFile(at: url), .quarantined(.unsupportedFormat))
+        }
+        XCTAssertEqual(try store.recoveryItems().count, 2)
+
+        let good = try Fixtures.makeEPUB(title: "Good", author: "A", isbn: nil, dir: dir)
+        _ = try FileManager.default.replaceItemAt(path, withItemAt: good)
+        guard case .imported = try pipeline.importFile(at: path) else { return XCTFail("expected imported") }
+        XCTAssertEqual(try store.recoveryItems().map(\.sourceDisplayPath), [elsewhere.path])
+    }
+
+    func testRepeatedCancelKeepsOneEntry() throws {
+        let first = try Fixtures.makeEPUB(title: "Edition One", author: "A", isbn: "9780060512750", dir: dir)
+        let second = try Fixtures.makeEPUB(title: "Edition Two", author: "A", isbn: "9780060512750", dir: dir)
+        guard case let .imported(bookID) = try pipeline.importFile(at: first) else { return XCTFail() }
+        for _ in 0..<2 {
+            XCTAssertEqual(try pipeline.importFile(at: second), .needsUserDecision(existingBookID: bookID))
+        }
+        XCTAssertEqual(try importCount(status: "pending"), 1)
+        _ = try pipeline.importFile(at: second, resolution: .attach(toBook: bookID))
+        XCTAssertEqual(try store.recoveryItems(), [])
+    }
+
+    func testExactDuplicateClearsOldEntries() throws {
+        let epub = try Fixtures.makeEPUB(title: "Twice", author: "A", isbn: nil, dir: dir)
+        _ = try pipeline.importFile(at: epub)
+        try dbm.writer.write { db in
+            try db.execute(sql: """
+                INSERT INTO import_item (id, sourceDisplayPath, status, createdAt, updatedAt)
+                VALUES ('old', ?, 'failed', ?, ?)
+                """, arguments: [epub.path, Date(), Date()])
+        }
+        guard case .skippedExactDuplicate = try pipeline.importFile(at: epub) else {
+            return XCTFail("expected an exact duplicate")
+        }
+        XCTAssertEqual(try store.recoveryItems(), [])
+    }
+
     func testSourceBookmarkIsPersistedOnImportItem() throws {
         let epub = try Fixtures.makeEPUB(title: "BM", author: "A", isbn: nil, dir: dir)
         let fakeBookmark = Data("bookmark-bytes".utf8)

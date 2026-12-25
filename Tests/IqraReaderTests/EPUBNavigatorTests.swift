@@ -6,10 +6,16 @@ import ZIPFoundation
 /// Minimal EPUB fixture builder. Deliberately duplicated from IqraLibraryTests's
 /// Fixtures (test targets can't share code without a support target — revisit if a
 /// third copy ever appears).
-private func makeFixtureEPUB(title: String, paragraphs: Int, dir: URL) throws -> URL {
+///
+/// The options make flawed books: `omitting` leaves files out of the zip, `startOfText` adds a
+/// landmark, and `linear: false` marks every chapter as outside the reading order.
+private func makeFixtureEPUB(title: String, paragraphs: Int, dir: URL, omitting: Set<String> = [],
+                             startOfText: String? = nil, linear: Bool = true,
+                             chapters: Int = 2) throws -> URL {
     let url = dir.appendingPathComponent(UUID().uuidString + ".epub")
     let archive = try Archive(url: url, accessMode: .create, pathEncoding: nil)
     func add(_ name: String, _ text: String) throws {
+        guard !omitting.contains(name) else { return }
         let data = Data(text.utf8)
         try archive.addEntry(with: name, type: .file, uncompressedSize: Int64(data.count),
                              provider: { p, s in data.subdata(in: Int(p)..<Int(p) + s) })
@@ -33,20 +39,22 @@ private func makeFixtureEPUB(title: String, paragraphs: Int, dir: URL) throws ->
             <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
             <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
             <item id="ch2" href="ch2.xhtml" media-type="application/xhtml+xml"/>
+            <item id="ch3" href="ch3.xhtml" media-type="application/xhtml+xml"/>
           </manifest>
-          <spine><itemref idref="ch1"/><itemref idref="ch2"/></spine>
+          <spine><itemref idref="ch1"\(linear ? "" : " linear=\"no\"")/><itemref idref="ch2"\(linear ? "" : " linear=\"no\"")/>\(chapters > 2 ? "<itemref idref=\"ch3\"/>" : "")</spine>
         </package>
         """)
     try add("OEBPS/nav.xhtml", """
         <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
         <body><nav epub:type="toc"><ol>
           <li><a href="ch1.xhtml">One</a></li><li><a href="ch2.xhtml">Two</a></li>
-        </ol></nav></body></html>
+        </ol></nav>\(startOfText.map { "<nav epub:type=\"landmarks\"><ol><li><a epub:type=\"bodymatter\" href=\"\($0)\">Start</a></li></ol></nav>" } ?? "")</body></html>
         """)
     let body = (0..<paragraphs).map { "<p>Paragraph \($0) of steady prose for pagination.</p>" }
         .joined()
     try add("OEBPS/ch1.xhtml", "<html><body><h1>One</h1>\(body)</body></html>")
     try add("OEBPS/ch2.xhtml", "<html><body><h1>Two</h1>\(body)</body></html>")
+    try add("OEBPS/ch3.xhtml", "<html><body><h1>Three</h1>\(body)</body></html>")
     return url
 }
 
@@ -129,10 +137,235 @@ private final class DelegateRecorder: NavigatorDelegate {
         locators.append(locator); onRelocate?()
     }
     func navigator(didFail message: String) { errors.append(message) }
+    var busy: [Bool] = []
+    func navigator(isBusy: Bool) { busy.append(isBusy) }
 }
 
 final class EPUBNavigatorTests: XCTestCase {
     var dir: URL!
+
+    /// Opens a two-chapter book and waits for its first page.
+    @MainActor
+    private func openTwoChapters(at locator: Locator? = nil, book: URL? = nil) async throws -> (EPUBNavigator, DelegateRecorder) {
+        let url = try book ?? makeFixtureEPUB(title: "Jumps", paragraphs: 60, dir: dir)
+        let nav = EPUBNavigator(bookID: UUID(), bookFileURL: url, initialLocator: locator, settings: .default)
+        nav.webView.frame = CGRect(x: 0, y: 0, width: 400, height: 600)
+        let recorder = DelegateRecorder()
+        nav.delegate = recorder
+        nav.start()
+        try await waitUntil("the opening to end") { recorder.busy.last == false }
+        XCTAssertEqual(recorder.busy, [true, false])
+        recorder.busy = []
+        return (nav, recorder)
+    }
+
+    /// While a book opens, foliate first reports the start of the saved chapter. The app covers
+    /// the page until the reader stops being busy, so by then the saved place must be showing.
+    @MainActor
+    func testOpeningIsBusyUntilTheSavedPlaceShows() async throws {
+        let (nav, first) = try await openTwoChapters()
+        nav.goTo(fraction: 0.8)
+        try await waitUntil("the jump to end") { first.busy.last == false }
+        let saved = try XCTUnwrap(first.locators.last)
+        XCTAssertEqual(saved.spineIndex, 1)
+        XCTAssertNotNil(saved.cfi)
+
+        // The text on show is right as soon as the reader is idle. The percentage can still be
+        // provisional then: it follows once the chapter's page count has settled.
+        let (reader, reopened) = try await openTwoChapters(at: saved)
+        XCTAssertEqual(reopened.locators.last?.cfi, saved.cfi)
+        try await waitUntil("the percentage to settle") {
+            abs((reopened.locators.last?.totalProgression ?? 0) - 0.8) < 0.05
+        }
+        withExtendedLifetime(reader) {}
+    }
+
+    /// The place 0.8 of the way through `book`, which is inside its second chapter.
+    @MainActor
+    private func deepPlace(in book: URL) async throws -> Locator {
+        let (nav, recorder) = try await openTwoChapters(book: book)
+        nav.goTo(fraction: 0.8)
+        try await waitUntil("the jump to end") { recorder.busy.last == false }
+        let place = try XCTUnwrap(recorder.locators.last)
+        XCTAssertEqual(place.spineIndex, 1)
+        return place
+    }
+
+    @MainActor
+    private func makeReader(_ book: URL, at place: Locator? = nil) -> (EPUBNavigator, DelegateRecorder) {
+        let nav = EPUBNavigator(bookID: UUID(), bookFileURL: book, initialLocator: place, settings: .default)
+        nav.webView.frame = CGRect(x: 0, y: 0, width: 400, height: 600)
+        let recorder = DelegateRecorder()
+        nav.delegate = recorder
+        return (nav, recorder)
+    }
+
+    /// An impatient reader presses Next while the book is still opening. Turning the page then
+    /// used to abandon the opening for good and leave the book at its first chapter.
+    @MainActor
+    func testNextWhileOpeningKeepsTheSavedPlace() async throws {
+        let book = try makeFixtureEPUB(title: "Long", paragraphs: 3_000, dir: dir)
+        let saved = try await deepPlace(in: book)
+        let (nav, recorder) = makeReader(book, at: saved)
+        recorder.onLoad = { nav.next() }
+        nav.start()
+        try await waitUntil("the opening to end") { recorder.busy.last == false }
+        XCTAssertEqual(recorder.locators.first?.cfi, saved.cfi, "a place passed on the way was reported")
+        XCTAssertEqual(recorder.locators.last?.cfi, saved.cfi)
+    }
+
+    /// Two quick jumps, the first to a chapter that loads slowly: the second is the one that counts.
+    @MainActor
+    func testSlowJumpDoesNotOvertakeALaterOne() async throws {
+        let book = try makeFixtureEPUB(title: "Three", paragraphs: 60, dir: dir, chapters: 3)
+        let (nav, recorder) = try await openTwoChapters(book: book)
+        _ = try await nav.webView.evaluateJavaScript("""
+            (() => {
+              const slow = document.querySelector('foliate-view').book.sections[1], load = slow.load
+              slow.load = async () => { await new Promise(done => setTimeout(done, 400)); return load.call(slow) }
+              iqra.goTo('OEBPS/ch2.xhtml'); iqra.goTo('OEBPS/ch3.xhtml'); return true
+            })()
+            """)
+        try await waitUntil("both jumps to end") { recorder.busy.last == false }
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertEqual(recorder.locators.last?.spineIndex, 2)
+        XCTAssertEqual(recorder.busy, [true, false])
+    }
+
+    /// Every open ends in a page or an error, whatever is wrong with the book's starting place.
+    @MainActor
+    func testFlawedStartingPlacesStillOpen() async throws {
+        let books = [
+            "first chapter missing": try makeFixtureEPUB(title: "A", paragraphs: 5, dir: dir, omitting: ["OEBPS/ch1.xhtml"]),
+            "start of text missing": try makeFixtureEPUB(title: "B", paragraphs: 5, dir: dir, startOfText: "gone.xhtml"),
+            "nothing in reading order": try makeFixtureEPUB(title: "C", paragraphs: 5, dir: dir, linear: false),
+        ]
+        var readers: [(String, EPUBNavigator, DelegateRecorder)] = []
+        for (flaw, book) in books {
+            let (nav, recorder) = makeReader(book)
+            nav.start()
+            readers.append((flaw, nav, recorder))
+        }
+        for (flaw, _, recorder) in readers {
+            try await waitUntil("a page: \(flaw)") { !recorder.locators.isEmpty && recorder.busy.last == false }
+            XCTAssertEqual(recorder.errors, [], flaw)
+        }
+    }
+
+    @MainActor
+    func testBookWithoutAnyChapterFails() async throws {
+        let (nav, recorder) = makeReader(try makeFixtureEPUB(
+            title: "Empty", paragraphs: 1, dir: dir, omitting: ["OEBPS/ch1.xhtml", "OEBPS/ch2.xhtml"]))
+        nav.start()
+        try await waitUntil("an error") { !recorder.errors.isEmpty }
+        XCTAssertEqual(recorder.errors, ["None of this book's pages could be shown."])
+        try await waitUntil("the opening to end") { recorder.busy.last == false }
+        XCTAssertTrue(recorder.locators.isEmpty)
+    }
+
+    /// The reader picks another theme while a slow book is still opening.
+    @MainActor
+    func testSettingsChangedWhileOpeningApply() async throws {
+        let (nav, recorder) = makeReader(try makeFixtureEPUB(title: "Long", paragraphs: 3_000, dir: dir))
+        nav.start()
+        var ready = false
+        while !ready {
+            ready = (try? await nav.webView.evaluateJavaScript("typeof iqra === 'object'") as? Bool) ?? false
+        }
+        XCTAssertNil(recorder.loaded, "the book must still be opening for this test to mean anything")
+        var settings = ReaderSettings.default
+        settings.theme = .dark
+        nav.apply(settings: settings)
+        try await waitUntil("the opening to end") { recorder.busy.last == false }
+        let colour = try await nav.webView.evaluateJavaScript("""
+            (() => { const { doc } = document.querySelector('foliate-view').renderer.getContents()[0]
+                     return doc.defaultView.getComputedStyle(doc.body).color })()
+            """) as? String
+        XCTAssertEqual(colour, "rgb(214, 214, 214)")
+    }
+
+    /// The web process dies while the book is on its way to the saved place.
+    @MainActor
+    func testCrashWhileOpeningStillReachesTheSavedPlace() async throws {
+        let book = try makeFixtureEPUB(title: "Crash", paragraphs: 60, dir: dir)
+        let saved = try await deepPlace(in: book)
+        let (nav, recorder) = makeReader(book, at: saved)
+        var crashes = 0
+        recorder.onLoad = {
+            guard crashes == 0 else { return }
+            crashes += 1
+            nav.webViewWebContentProcessDidTerminate(nav.webView)
+        }
+        nav.start()
+        try await waitUntil("the opening to end") { crashes == 1 && recorder.busy.last == false }
+        XCTAssertEqual(recorder.busy, [true, false], "the cover must stay up through the reload")
+        XCTAssertEqual(recorder.locators.first?.cfi, saved.cfi)
+    }
+
+    @MainActor
+    func testBookThatAlwaysCrashesFails() async throws {
+        let (nav, recorder) = makeReader(try makeFixtureEPUB(title: "Fatal", paragraphs: 5, dir: dir))
+        var crashes = 0
+        recorder.onLoad = {
+            crashes += 1
+            nav.webViewWebContentProcessDidTerminate(nav.webView)
+        }
+        nav.start()
+        try await waitUntil("the reader to give up") { !recorder.errors.isEmpty }
+        XCTAssertEqual(crashes, 3)
+        XCTAssertEqual(recorder.errors, ["This book keeps crashing the reader, so it can't be shown."])
+        XCTAssertEqual(recorder.busy.last, false)
+        recorder.onLoad = nil
+    }
+
+    private struct TimedOut: Error, CustomStringConvertible { let description: String }
+
+    @MainActor
+    private func waitUntil(_ what: String, _ condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(15)
+        while !condition() {
+            guard Date() < deadline else { throw TimedOut(description: "timed out waiting for \(what)") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    @MainActor
+    func testJumpReportsBusyThenIdle() async throws {
+        let (nav, recorder) = try await openTwoChapters()
+        nav.goTo(cfi: "OEBPS/ch2.xhtml")
+        try await waitUntil("the jump to end") { recorder.busy.last == false }
+        XCTAssertEqual(recorder.busy, [true, false])
+        XCTAssertEqual(recorder.locators.last?.spineIndex, 1)
+    }
+
+    /// A link in the text is a jump like any other, so it can't cut across one.
+    @MainActor
+    func testLinkInTheBookIsAJump() async throws {
+        let (nav, recorder) = try await openTwoChapters()
+        _ = try await nav.webView.evaluateJavaScript("""
+            (() => { const { doc } = document.querySelector('foliate-view').renderer.getContents()[0]
+                     const link = doc.createElement('a'); link.setAttribute('href', 'ch2.xhtml')
+                     doc.body.append(link); link.click(); return true })()
+            """)
+        try await waitUntil("the link to be followed") { recorder.busy.last == false }
+        XCTAssertEqual(recorder.busy, [true, false])
+        XCTAssertEqual(recorder.locators.last?.spineIndex, 1)
+    }
+
+    /// The reader taps two chapters in quick succession, then one the book doesn't have.
+    @MainActor
+    func testOverlappingAndBadJumpsEndIdle() async throws {
+        let (nav, recorder) = try await openTwoChapters()
+        // One script, so that each jump really starts before the last has ended.
+        _ = try await nav.webView.evaluateJavaScript("""
+            for (const target of ['OEBPS/ch2.xhtml', 'OEBPS/ch1.xhtml', 'OEBPS/ch2.xhtml']) iqra.goTo(target); true
+            """)
+        try await waitUntil("overlapping jumps to end") { recorder.busy.last == false }
+        nav.goTo(cfi: "no-such-file.xhtml")
+        try await waitUntil("the bad jump to end") { recorder.busy.count >= 4 && recorder.busy.last == false }
+        try await Task.sleep(for: .milliseconds(300))   // an overtaken jump must not speak up late
+        XCTAssertEqual(recorder.busy, [true, false, true, false])
+    }
 
     override func setUpWithError() throws {
         dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -179,14 +412,12 @@ final class EPUBNavigatorTests: XCTestCase {
         nav.start()
         await fulfillment(of: [loaded], timeout: 30)
 
-        // jump deep into the book, capture the CFI there
-        let jumped = expectation(description: "jumped")
-        jumped.assertForOverFulfill = false
-        recorder.onRelocate = {
-            if (recorder.locators.last?.totalProgression ?? 0) > 0.5 { jumped.fulfill() }
-        }
+        // Jump deep into the book and capture the CFI there. Places reported before the reader
+        // stops being busy are only passed on the way, so they are not worth keeping.
         nav.goTo(fraction: 0.8)
-        await fulfillment(of: [jumped], timeout: 30)
+        try await waitUntil("the jump to end") {
+            recorder.busy.last == false && (recorder.locators.last?.totalProgression ?? 0) > 0.5
+        }
         let deepLocator = try XCTUnwrap(recorder.locators.last)
         let deepCFI = try XCTUnwrap(deepLocator.cfi)
 
@@ -196,16 +427,12 @@ final class EPUBNavigatorTests: XCTestCase {
         nav2.webView.frame = CGRect(x: 0, y: 0, width: 800, height: 600)
         let recorder2 = DelegateRecorder()
         nav2.delegate = recorder2
-        let restored = expectation(description: "restored")
-        restored.assertForOverFulfill = false
-        recorder2.onRelocate = {
-            if (recorder2.locators.last?.totalProgression ?? 0) > 0.5 { restored.fulfill() }
-        }
         nav2.start()
-        await fulfillment(of: [restored], timeout: 30)
-        let restoredLocator = try XCTUnwrap(recorder2.locators.last)
-        XCTAssertEqual(restoredLocator.totalProgression, deepLocator.totalProgression, accuracy: 0.05)
-        XCTAssertNotNil(deepCFI) // the anchor that made the restore precise
+        try await waitUntil("the book to reopen") { recorder2.busy.last == false }
+        XCTAssertEqual(recorder2.locators.last?.cfi, deepCFI)
+        try await waitUntil("the percentage to settle") {
+            abs((recorder2.locators.last?.totalProgression ?? 0) - 0.8) < 0.05
+        }
     }
 
     /// Pins the CFI-precedence fix in the "ready" handler: `lastLocator?.cfi ??

@@ -27,6 +27,11 @@ import Foundation
     func removeAnnotation(_ annotation: Annotation)
 }
 
+/// More than one numbered page can be on screen at once. Each entry is a `Locator.spineIndex`.
+@MainActor public protocol MultiPageVisible: AnyObject {
+    var visiblePages: [Int] { get }
+}
+
 /// Full-text search within the open document; hits via `NavigatorDelegate`.
 @MainActor public protocol Searchable: AnyObject {
     func search(query: String)
@@ -41,6 +46,11 @@ import Foundation
     func navigator(didTapAnnotation id: UUID)
     func navigator(didFindSearchHit hit: SearchHit)
     func navigatorDidFinishSearch()
+    /// The page is on its way to another place (`true`), or has arrived (`false`). Sent for the
+    /// opening of the book and for jumps, by navigators that take time over them. Only the place
+    /// arrived at is sent to `navigator(didRelocate:)`, just before `false`; so for every
+    /// navigator the first relocate means the book is open.
+    func navigator(isBusy: Bool)
 }
 
 public extension NavigatorDelegate {
@@ -48,6 +58,7 @@ public extension NavigatorDelegate {
     func navigator(didTapAnnotation id: UUID) {}
     func navigator(didFindSearchHit hit: SearchHit) {}
     func navigatorDidFinishSearch() {}
+    func navigator(isBusy: Bool) {}
 }
 
 public struct TOCItem: Codable, Equatable, Sendable {

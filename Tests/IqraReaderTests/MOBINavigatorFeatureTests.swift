@@ -90,18 +90,23 @@ final class MOBINavigatorFeatureTests: XCTestCase {
         let boxOnLight = try await style("box", "backgroundColor")
         XCTAssertEqual(boxOnLight, "rgb(255, 255, 255)")
 
-        var dark = ReaderSettings.default
-        dark.theme = .dark
-        nav.apply(settings: dark)
-        try await waitUntil("the dark theme", recorder) {
-            try await style("navy", "color") == "rgb(214, 214, 214)"
+        let darkThemes: [(ReaderTheme, String)] = [
+            (.dark, "rgb(214, 214, 214)"), (.grey, "rgb(224, 224, 224)"), (.black, "rgb(200, 200, 200)"),
+        ]
+        for (theme, text) in darkThemes {
+            var dark = ReaderSettings.default
+            dark.theme = theme
+            nav.apply(settings: dark)
+            try await waitUntil("the \(theme.background) theme", recorder) {
+                try await style("navy", "color") == text
+            }
+            let font = try await style("font", "color")
+            XCTAssertEqual(font, text)
+            let box = try await style("box", "backgroundColor")
+            XCTAssertEqual(box, "rgba(0, 0, 0, 0)")
+            let link = try await style("link", "color")
+            XCTAssertNotEqual(link, text, "links stay distinguishable")
         }
-        let font = try await style("font", "color")
-        XCTAssertEqual(font, "rgb(214, 214, 214)")
-        let box = try await style("box", "backgroundColor")
-        XCTAssertEqual(box, "rgba(0, 0, 0, 0)")
-        let link = try await style("link", "color")
-        XCTAssertNotEqual(link, "rgb(214, 214, 214)", "links stay distinguishable")
         XCTAssertEqual(recorder.errors, [])
     }
 

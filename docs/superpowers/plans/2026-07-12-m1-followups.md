@@ -102,7 +102,7 @@ deliberately left out; it is not built for any format.
 - **No automated coverage** for real combined MOBI 6 + KF8 files (only
   synthetic header-level tests), HUFF/CDIC compression, fixed-layout KF8, or
   real DRM-protected files.
-- **Quarantine reasons show raw enum names** in the UI.
+- **Quarantine reasons show raw enum names** in the UI — done (branch `m6a-settings-import`).
 - **A KF8 with no EXTH is quarantined** as unsupported.
 - **DRM guard in the reader — done (branch `post-m5-cleanup`).** The
   bridge no longer walks EXTH itself: it checks the first header, lets
@@ -130,8 +130,9 @@ deliberately left out; it is not built for any format.
   falls back to Latin-1 for the whole string.
 - A MOBI 6 file with the EXTH flag set but no `EXTH` magic imports and then
   fails to open in the reader.
-- The KF8 cover scan fallback can pick the wrong image (EXTH 129 is the proper
-  pointer).
+- A KF8 that declares no cover gets the first image the cover scan finds, which
+  may be an interior one. (An earlier note here blamed an unread EXTH 129; that
+  was wrong, see the Alice covers below.)
 - An unreadable file is quarantined as `corruptContainer`.
 - Corpus tests assume the owner's exact sample folder.
 - `settledLocator` in the MOBI reader tests has no deadline.
@@ -192,30 +193,32 @@ Run through the real app by computer control. **Passed:**
 - **Slow first paint on the bigger books.** `Around the World` showed a
   blank page for several seconds on open and after a Contents jump, with
   no loading indicator; the MOBI books flash a white page before the dark
-  theme applies.
+  theme applies. **Indicator — done (branch `m6a-settings-import`)**; it also covers the white flash.
 - **Wide covers overflow their library tile.** The landscape
   `famouspaintings` cover is cropped ("OUS TINGS") and its button frame is
-  353 pt wide, overlapping its neighbours.
+  353 pt wide, overlapping its neighbours. **Done (branch `m6a-settings-import`).**
 - **The two Alice covers differ.** The `.azw3` shows a different (interior)
-  illustration than the `.mobi`, consistent with the known KF8 cover-scan
-  minor (EXTH 129 not read).
+  illustration than the `.mobi`. Corrected in M6: the Alice files declare no
+  cover at all (no EXTH 129, 201 or 202), so there is nothing to read and the
+  library falls back to an image from the book. Not a bug to fix.
 - The Appearance popover opened partly above the window's top edge while
   the app was in the background; not confirmed with the app frontmost.
 
 ## Noted for M6 (polish toward parity) — decided 2026-12-25
 
-- **A settings screen.** The app has no preferences window (macOS) or
+- **A settings screen — done (branch `m6a-settings-import`).** The app had no preferences window (macOS) or
   settings page (iOS); reader appearance is the only stored setting. M6
   builds the first one. Known tenants: more themes, the PDF two-page-spread
   toggle (deferred from M4), and the duplicate-matching rule below.
-- **User-selectable duplicate matching.** M5 keeps matching ISBN-only (owner
+- **User-selectable duplicate matching — done (branch `m6a-settings-import`).** M5 keeps matching ISBN-only (owner
   decision). M6 adds a setting, at least "ISBN only" versus "ISBN or UUID":
   the rule itself is one condition in `ImportPipeline.dedupe` (it skips
   `"uuid"` identifiers today) plus tests for both modes. A "same title and
   author" option is a larger slice (normalisation, false positives) and is
   optional. The setting affects future imports only; merging books already
   imported as duplicates is a separate, bigger feature.
-- **ISBN values are stored differently per format.** The EPUB extractor stores
+- **ISBN values are stored differently per format — done (branch `m6a-settings-import`)**, with migration `v2`
+  for existing rows. The EPUB extractor stores
   the raw `dc:identifier` text; the MOBI extractor stores digits only
   (hyphens and spaces stripped, upper-cased). Dedupe compares exactly, so an
   EPUB with a hyphenated ISBN and a MOBI of the same book import as two books
@@ -223,6 +226,49 @@ Run through the real app by computer control. **Passed:**
   it means sharing one normaliser across extractors plus a one-off
   normalisation of existing `identifier` rows. Not done in M5 because M5 must
   not change EPUB import output.
+
+## M6 part 1 (branch m6a-settings-import)
+
+Settings screen (macOS Settings window, iOS sheet) sharing one set of reading
+preferences with the Appearance popover; themes Match system, Light, Sepia,
+Grey, Dark, Black; two-page PDFs; duplicate matching by ISBN or by ISBN and
+UUID; canonical identifiers with migration `v2`; loading indicator; whole
+covers; readable import messages.
+
+**Mac smoke pass, 2026-12-25 (background control, real library, backed up
+first).** Confirmed: migration `v2` refiled a stray ISBN and left every book
+and annotation in place; the saved Dark theme carried over; a change in
+Settings showed at once in the open book and the popover, and the reverse;
+Match system showed dark on a dark Mac; the Social Psychology PDF opened as a
+spread with its saved page and bookmark on the right-hand side, paged in
+pairs, and kept its place on return to one page; wide covers whole; the
+spinner on `Around the World`.
+
+**Not covered by that pass:**
+
+- The "Already in your library?" prompt on screen (needs the Open panel).
+  Cross-format matching itself is unit-tested.
+- Choosing a theme from the menu, and Match system on a light Mac or while
+  the appearance changes.
+- The "Not Imported" sheet with something in it, and an empty comic.
+- iOS: built for the Simulator, never run.
+
+**Deferred:**
+
+- The Appearance popover opens over the text, not under its button.
+- iOS may re-theme an open book for a moment when the app goes to the
+  background under Match system. Suspected; check in the iOS pass.
+- The library's toolbar button still says "Quarantine"; its sheet says "Not
+  Imported".
+- What happens after a failed open (the book is tried afresh next time) is app
+  code without tests, checked by reading only.
+
+**Fixed after the whole-branch review:** the reader page now runs one move at
+a time and reports only the place it arrives at. Before, pressing Next while a
+book opened could leave it covered and lose its place, a slow jump could
+overtake a later one, some flawed books never opened, a theme chosen while a
+book opened was lost, and a book that kept crashing the web process reloaded
+for ever. The Next case was repeated in the real app.
 
 ## Before first user-visible release (pre-release schema edits are free)
 
@@ -303,7 +349,7 @@ windowed pager. These remain open:
 - **PDF dark-mode page inversion:** deferred — dark mode currently only
   swaps the reader chrome background, not the rendered page content (no
   per-pixel inversion/recoloring of the PDF page itself).
-- **PDF two-page-spread settings toggle:** deferred — `PDFView.displayMode`
+- **PDF two-page-spread settings toggle — done (branch `m6a-settings-import`).** Was deferred: `PDFView.displayMode`
   spread support exists and works, but there's no user-facing settings
   control to switch it; wiring the toggle is UI polish, not a capability
   gap.

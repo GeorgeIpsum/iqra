@@ -90,56 +90,15 @@ public enum MOBIMetadataExtractor {
 
     // MARK: - Identifiers
 
-    private static let maxISBNTextBytes = 64
-
     /// Only ISBNs and UUIDs; anything else (a bare ASIN, free text) is dropped.
     private static func identifiers(in header: MOBIHeader) -> [BookIdentifier] {
+        let candidates = strings(104, in: header).map { BookIdentifier.classify($0, scheme: "isbn") }
+            + (strings(112, in: header) + strings(113, in: header)).map { BookIdentifier.classify($0) }
         var found: [BookIdentifier] = []
-        func add(_ type: String, _ value: String?) {
-            guard let value else { return }
-            let identifier = BookIdentifier(type: type, value: value)
-            if !found.contains(identifier) { found.append(identifier) }
-        }
-        for value in strings(104, in: header) {
-            add("isbn", normalisedISBN(value))
-        }
-        for value in strings(112, in: header) {
-            add("isbn", dropping("urn:isbn:", from: value).flatMap(normalisedISBN))
-        }
-        for value in strings(112, in: header) + strings(113, in: header) {
-            let bare = dropping("urn:uuid:", from: value) ?? dropping("calibre:", from: value) ?? value
-            add("uuid", UUID(uuidString: bare) == nil ? nil : bare.lowercased())
+        for identifier in candidates where identifier.type != "other" && !found.contains(identifier) {
+            found.append(identifier)
         }
         return found
-    }
-
-    /// The rest of `value` after `prefix` (ignoring case); nil without that prefix.
-    private static func dropping(_ prefix: String, from value: String) -> String? {
-        value.lowercased().hasPrefix(prefix) ? String(value.dropFirst(prefix.count)) : nil
-    }
-
-    /// The ISBN-10 or ISBN-13 without spaces and hyphens; nil when the checksum fails.
-    private static func normalisedISBN(_ value: String) -> String? {
-        // Far more than a spaced-out ISBN needs; EXTH values can be nearly the whole file.
-        guard value.utf8.count <= maxISBNTextBytes else { return nil }
-        let isbn = value.filter { $0 != " " && $0 != "-" }.uppercased()
-        let length = isbn.count
-        guard length == 10 || length == 13 else { return nil }
-        var digits: [Int] = []
-        for (index, character) in isbn.enumerated() {
-            if length == 10, index == 9, character == "X" {
-                digits.append(10)
-            } else if character.isASCII, let digit = character.wholeNumberValue {
-                digits.append(digit)
-            } else {
-                return nil
-            }
-        }
-        let weighted = digits.enumerated()
-        if length == 10 {
-            return weighted.reduce(0) { $0 + (10 - $1.offset) * $1.element } % 11 == 0 ? isbn : nil
-        }
-        return weighted.reduce(0) { $0 + ($1.offset % 2 == 0 ? 1 : 3) * $1.element } % 10 == 0 ? isbn : nil
     }
 
     // MARK: - Cover

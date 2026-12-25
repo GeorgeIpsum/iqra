@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import IqraCore
 
 public struct BookRecord: Codable, FetchableRecord, PersistableRecord, Identifiable, Equatable {
     public static let databaseTableName = "book"
@@ -46,6 +47,19 @@ public struct ImportItemRecord: Codable, FetchableRecord, PersistableRecord, Ide
     public var createdAt: Date
     public var updatedAt: Date
     public var bookId: String?
+
+    /// Why the file isn't in the library, in words for the "Not Imported" list.
+    public var userMessage: String {
+        if status == "pending" {
+            return "Waiting for your answer about a possible duplicate. Import it again to choose."
+        }
+        switch rejection.flatMap(ImportRejection.init(rawValue:)) {
+        case .drmProtected: return "Protected by DRM, so iqra can't open it."
+        case .unsupportedFormat: return "iqra doesn't support this kind of file."
+        case .corruptContainer: return "The file is damaged or can't be read."
+        case nil: return "The import didn't finish. Try importing it again."
+        }
+    }
 }
 
 public struct AnnotationRecord: Codable, FetchableRecord, PersistableRecord, Identifiable, Equatable {

@@ -32,6 +32,9 @@ before making structural decisions. Key locked decisions:
   any format). Annotations persist
   in the `annotation` table via `AnnotationStore` (range-CFI anchoring
   with text-context fallback, apply-seq versioning, tombstone deletes).
+- Settings (`AppSettings`) are app-wide, shared by the Settings screen and
+  the reader's Appearance popover; import asks about a duplicate when books
+  share an ISBN, or also a UUID if the user chooses that.
 - GRDB/SQLite persistence, records shaped for CloudKit (CKSyncEngine
   later); managed copy-on-import library folder; DRM-free formats only
 - Adversarial design-review transcripts are in `.lil-bro/` (gitignored)

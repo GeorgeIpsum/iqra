@@ -8,7 +8,13 @@ struct PDFReaderView: View {
     let navigator: PDFNavigator
     var body: some View {
         VStack(spacing: 0) {
-            PDFViewContainer(pdfView: navigator.pdfView).ignoresSafeArea(edges: .bottom)
+            PDFViewContainer(pdfView: navigator.pdfView)
+                .background(GeometryReader { area in
+                    Color.clear.onChange(of: area.size, initial: true) { _, size in
+                        navigator.updateLayout(for: size)
+                    }
+                })
+                .ignoresSafeArea(edges: .bottom)
             PDFThumbnailContainer(pdfView: navigator.pdfView).frame(height: 64)
         }
     }

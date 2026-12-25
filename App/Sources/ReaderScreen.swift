@@ -16,17 +16,26 @@ private struct SizePreferenceKey: PreferenceKey {
 
 struct ReaderScreen: View {
     @State var model: ReaderViewModel
+    let settings: AppSettings
     @Environment(\.dismiss) private var dismiss
     @State private var showAppearance = false
     @State private var showTOC = false
     @State private var showAnnotations = false
     @State private var showSearch = false
+    @State private var showJumpSpinner = false
     // Defaults to "infinite" so, before the first layout pass reports a real size, the
     // clamp math below is a no-op and behaves exactly like the old top/left-only clamp.
     @State private var containerSize = CGSize(width: CGFloat.infinity, height: CGFloat.infinity)
 
     var body: some View {
         readerSurface
+            .overlay { loadingOverlay }
+            .task(id: model.isJumping) {
+                // Most jumps land at once; a spinner that only flashes is worse than none.
+                showJumpSpinner = false
+                guard model.isJumping, (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
+                showJumpSpinner = true
+            }
             .ignoresSafeArea(edges: .bottom)
             .background(GeometryReader { proxy in
                 Color.clear.preference(key: SizePreferenceKey.self, value: proxy.size)
@@ -56,7 +65,13 @@ struct ReaderScreen: View {
                     Button("Annotations", systemImage: "list.bullet.rectangle") { showAnnotations = true }
                 }
             }
-            .popover(isPresented: $showAppearance) { AppearanceControls(model: model) }
+            .popover(isPresented: $showAppearance) {
+                Form { ReadingControls(settings: settings, rows: model.navigator is PDFNavigator ? .pdf : .reflowable) }
+                    .padding()
+                    .frame(minWidth: 280)
+            }
+            // `initial`: a reader kept from an earlier visit may have missed a change.
+            .onChange(of: settings.readerSettings, initial: true) { _, new in model.apply(new) }
             .sheet(isPresented: $showTOC) { TOCList(items: model.toc, model: model) }
             .overlay(alignment: .topLeading) {
                 if let sel = model.currentSelection {
@@ -119,6 +134,20 @@ struct ReaderScreen: View {
             #endif
     }
 
+    /// Opening covers the page in the theme's own colour, which also hides the white page a web
+    /// view shows before the theme applies. A slow jump only adds a spinner.
+    @ViewBuilder private var loadingOverlay: some View {
+        if model.isOpening || showJumpSpinner {
+            let theme = settings.readerSettings.theme
+            ZStack {
+                if model.isOpening { Color(hex: theme.background) }
+                ProgressView()
+                    .environment(\.colorScheme, theme.isDark ? .dark : .light)
+            }
+            .allowsHitTesting(model.isOpening)
+        }
+    }
+
     private var isRTLComic: Bool {
         (model.navigator as? ComicNavigator)?.readingDirection == "rtl"
     }
@@ -133,58 +162,6 @@ struct ReaderScreen: View {
         } else {
             ContentUnavailableView("Unsupported", systemImage: "book.closed")
         }
-    }
-}
-
-private struct AppearanceControls: View {
-    @Bindable var model: ReaderViewModel
-
-    // ReaderTheme is Equatable but not Hashable (it's a plain struct in IqraReader), and
-    // SwiftUI's Picker/.tag require Hashable selection values. Bridge through a local,
-    // Hashable-friendly enum rather than adding a retroactive conformance in app code.
-    private enum ThemeChoice: Hashable {
-        case light, sepia, dark
-        var theme: ReaderTheme {
-            switch self {
-            case .light: .light
-            case .sepia: .sepia
-            case .dark: .dark
-            }
-        }
-        init(_ theme: ReaderTheme) {
-            switch theme {
-            case .light: self = .light
-            case .sepia: self = .sepia
-            default: self = .dark
-            }
-        }
-    }
-
-    private var themeChoice: Binding<ThemeChoice> {
-        Binding(get: { ThemeChoice(model.settings.theme) },
-                set: { model.settings.theme = $0.theme })
-    }
-
-    var body: some View {
-        Form {
-            Picker("Theme", selection: themeChoice) {
-                Text("Light").tag(ThemeChoice.light)
-                Text("Sepia").tag(ThemeChoice.sepia)
-                Text("Dark").tag(ThemeChoice.dark)
-            }
-            Stepper("Text size: \(model.settings.fontSizePercent)%",
-                    value: $model.settings.fontSizePercent, in: 70...200, step: 10)
-            Stepper(value: $model.settings.lineHeight, in: 1.0...2.2, step: 0.1) {
-                Text("Line height: \(String(format: "%.1f", model.settings.lineHeight))")
-            }
-            Toggle("Justify text", isOn: $model.settings.justify)
-            Picker("Layout", selection: $model.settings.flow) {
-                Text("Pages").tag(ReaderSettings.Flow.paginated)
-                Text("Scroll").tag(ReaderSettings.Flow.scrolled)
-            }
-        }
-        .padding()
-        .frame(minWidth: 280)
     }
 }
 

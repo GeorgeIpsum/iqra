@@ -20,7 +20,8 @@ enum NavigatorFactory {
             return EPUBNavigator(bookID: bookID, bookFileURL: formatURL,
                                  initialLocator: initialLocator, settings: settings, format: .mobi)
         case .pdf:
-            return PDFNavigator(bookID: bookID, bookFileURL: formatURL, initialLocator: initialLocator)
+            return PDFNavigator(bookID: bookID, bookFileURL: formatURL, initialLocator: initialLocator,
+                                settings: settings)
         case .cbz:
             return ComicNavigator(bookID: bookID, comicFileURL: formatURL,
                                   cacheDir: caches.comicPagesDir(formatID: formatID), initialLocator: initialLocator)

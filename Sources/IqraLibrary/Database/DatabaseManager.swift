@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import IqraCore
 
 /// Owns the catalogue database (WAL) with the FTS index ATTACHed as a separate,
 /// rebuildable file (spec: calibre's pattern). All schema lives in migrations.
@@ -38,7 +39,7 @@ public final class DatabaseManager: @unchecked Sendable {
         return try Int64.fetchOne(db, sql: "SELECT value FROM apply_sequence")!
     }
 
-    private static var migrator: DatabaseMigrator {
+    static var migrator: DatabaseMigrator {
         var m = DatabaseMigrator()
         m.registerMigration("v1") { db in
             // ---- catalogue-local apply sequence (spec "three clocks") ----
@@ -180,6 +181,21 @@ public final class DatabaseManager: @unchecked Sendable {
                     tokenize = 'unicode61 remove_diacritics 2'
                 )
                 """)
+        }
+        // One written form per identifier (M6), so books match across formats. Repeats within
+        // a book are dropped; books that now share an identifier stay separate.
+        m.registerMigration("v2") { db in
+            var seen: Set<String> = []
+            for row in try Row.fetchAll(db, sql: "SELECT id, bookId, type, value FROM identifier ORDER BY rowid") {
+                let id: String = row["id"], bookId: String = row["bookId"]
+                let ident = BookIdentifier(type: row["type"], value: row["value"]).normalised()
+                if seen.insert("\(bookId)\u{0}\(ident.type)\u{0}\(ident.value)").inserted {
+                    try db.execute(sql: "UPDATE identifier SET type = ?, value = ? WHERE id = ?",
+                                   arguments: [ident.type, ident.value, id])
+                } else {
+                    try db.execute(sql: "DELETE FROM identifier WHERE id = ?", arguments: [id])
+                }
+            }
         }
         return m
     }

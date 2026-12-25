@@ -165,14 +165,7 @@ final class OPFParser: NSObject, XMLParserDelegate {
         case "publisher": result.publisher = text
         case "description": result.description = text
         case "identifier":
-            let scheme = (currentScheme ?? "").lowercased()
-            if scheme == "isbn" {
-                result.identifiers.append(BookIdentifier(type: "isbn", value: text))
-            } else if text.lowercased().hasPrefix("urn:isbn:") {
-                result.identifiers.append(BookIdentifier(type: "isbn", value: String(text.dropFirst(9))))
-            } else {
-                result.identifiers.append(BookIdentifier(type: "uuid", value: text))
-            }
+            result.identifiers.append(.classify(text, scheme: currentScheme))
         default: break
         }
         currentText = ""

@@ -14,6 +14,17 @@ final class ReaderViewModel: NavigatorDelegate {
     private(set) var tocLabel: String?
     var readerError: String?
 
+    /// True until the first page is in place, or the book has failed to open.
+    private(set) var isOpening = true
+    /// The reader failed on its way to a page and has not shown one since. Such a model is not
+    /// worth keeping: opening the book again should try again.
+    private(set) var isStranded = false
+    /// True while the page is on its way somewhere: opening the book, or a jump.
+    private(set) var isJumping = false
+    /// The numbered pages on screen; empty for formats without them. Stored, not read through
+    /// from the navigator, so that the bookmark button follows a switch to or from two pages.
+    private var visiblePages: [Int] = []
+
     // M3 state
     private(set) var annotations: [Annotation] = []
     private(set) var currentSelection: SelectionInfo?
@@ -27,11 +38,12 @@ final class ReaderViewModel: NavigatorDelegate {
     /// meaningful for a query that was actually searched, not for text still being typed.
     private(set) var searchedQuery: String?
 
-    var settings: ReaderSettings {
-        didSet {
-            (navigator as? AppearanceConfigurable)?.apply(settings: settings)
-            ReaderSettingsStore.save(settings)
-        }
+    private(set) var settings: ReaderSettings
+
+    func apply(_ settings: ReaderSettings) {
+        guard settings != self.settings else { return }
+        self.settings = settings
+        (navigator as? AppearanceConfigurable)?.apply(settings: settings)
     }
 
     // Capability flags for the UI (so ReaderScreen shows/hides chrome per navigator kind).
@@ -57,7 +69,8 @@ final class ReaderViewModel: NavigatorDelegate {
     private nonisolated(unsafe) var observationTask: Task<Void, Never>?
 
     init?(bookID: UUID, store: LibraryStore, readingState: ReadingStateStore,
-          annotationStore: AnnotationStore, paths: LibraryPaths, caches: LibraryPaths.Caches) {
+          annotationStore: AnnotationStore, paths: LibraryPaths, caches: LibraryPaths.Caches,
+          settings: ReaderSettings) {
         guard let format = try? store.openableFormat(bookID: bookID),
               let formatUUID = UUID(uuidString: format.id),
               let type = FormatType(rawValue: format.formatType) else { return nil }
@@ -66,14 +79,14 @@ final class ReaderViewModel: NavigatorDelegate {
         self.catalogueTitle = (try? store.fetchBook(bookID))?.title
         self.readingState = readingState
         self.annotationStore = annotationStore
-        self.settings = ReaderSettingsStore.load()
+        self.settings = settings
 
         let initial = (try? readingState.locatorJSON(bookID: bookID, formatID: formatUUID))
             .flatMap { try? Locator.from(jsonData: $0) }
         guard let navigator = NavigatorFactory.make(
             formatType: type, bookID: bookID, formatID: formatUUID,
             formatURL: paths.formatFile(bookID: bookID, formatID: formatUUID, type: type),
-            initialLocator: initial, settings: ReaderSettingsStore.load(), caches: caches) else { return nil }
+            initialLocator: initial, settings: settings, caches: caches) else { return nil }
         self.navigator = navigator
         navigator.delegate = self
         try? store.markOpened(bookID: bookID)
@@ -137,6 +150,9 @@ final class ReaderViewModel: NavigatorDelegate {
 
     func navigator(didRelocate locator: Locator) {
         lastLocator = locator
+        isOpening = false
+        isStranded = false
+        visiblePages = (navigator as? MultiPageVisible)?.visiblePages ?? []
         if let json = try? locator.jsonData() {
             _ = try? readingState.saveLocator(json: json, totalProgression: locator.totalProgression,
                                               bookID: bookID, formatID: formatID)
@@ -149,7 +165,12 @@ final class ReaderViewModel: NavigatorDelegate {
     func navigator(didFail message: String) {
         readerError = message
         isSearching = false   // a JS error (e.g. mid-search) must not leave the spinner stuck
+        isStranded = isOpening || isJumping
+        isOpening = false
+        isJumping = false
     }
+
+    func navigator(isBusy: Bool) { isJumping = isBusy }
 
     func navigator(didChangeSelection selection: SelectionInfo?) { currentSelection = selection }
 
@@ -263,22 +284,22 @@ final class ReaderViewModel: NavigatorDelegate {
     // and both create a new bookmark at the same anchor. `annotationStore.annotations` does a
     // synchronous read through the same `DatabaseWriter` used to persist, so it is guaranteed
     // to observe a write that already returned — making the create/delete decision (and thus
-    // idempotency by `anchorKey`) DB-true instead of cache-true. Reusing this existing store method
+    // idempotency) DB-true instead of cache-true. Reusing this existing store method
     // (rather than adding a new boolean-only `bookmarkExists`) also hands back the persisted
     // annotation itself, which the delete path needs anyway.
-    private func bookmarkedAnnotation(at key: String) -> Annotation? {
+    private func storedBookmark(at locator: Locator) -> Annotation? {
         let fresh = (try? annotationStore.annotations(bookID: bookID, formatID: formatID)) ?? []
-        return fresh.compactMap(Self.annotation(from:)).first { $0.kind == .bookmark && $0.locator.anchorKey == key }
+        return bookmark(in: fresh.compactMap(Self.annotation(from:)), at: locator, visiblePages: visiblePages)
     }
 
     var isCurrentPositionBookmarked: Bool {
-        guard let key = lastLocator?.anchorKey else { return false }
-        return annotations.contains { $0.kind == .bookmark && $0.locator.anchorKey == key }
+        guard let lastLocator else { return false }
+        return bookmark(in: annotations, at: lastLocator, visiblePages: visiblePages) != nil
     }
 
     func toggleBookmarkAtCurrentPosition() {
         guard let locator = lastLocator else { return }
-        if let existing = bookmarkedAnnotation(at: locator.anchorKey) {
+        if let existing = storedBookmark(at: locator) {
             deleteAnnotation(existing)
         } else {
             do {

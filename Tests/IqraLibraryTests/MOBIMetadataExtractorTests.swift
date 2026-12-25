@@ -126,18 +126,18 @@ final class MOBIMetadataExtractorTests: XCTestCase {
             configure(&fixture)
             return try extracted(fixture).metadata.identifiers
         }
-        let isbn10 = BookIdentifier(type: "isbn", value: "0306406152")
+        let isbn = BookIdentifier(type: "isbn", value: "9780306406157")
         XCTAssertEqual(try identifiers { $0.isbn = "978-0-306-40615-8" }, [])
         XCTAssertEqual(try identifiers { $0.isbn = "0 8044 2957 x" },
-                       [BookIdentifier(type: "isbn", value: "080442957X")])
-        XCTAssertEqual(try identifiers { $0.source = "urn:isbn:0306406152" }, [isbn10])
+                       [BookIdentifier(type: "isbn", value: "9780804429573")])
+        XCTAssertEqual(try identifiers { $0.source = "urn:isbn:0306406152" }, [isbn])
         XCTAssertEqual(try identifiers { $0.source = "calibre:6F9619FF-8B86-D011-B42D-00C04FC964FF" },
                        [BookIdentifier(type: "uuid", value: "6f9619ff-8b86-d011-b42d-00c04fc964ff")])
         XCTAssertEqual(try identifiers { $0.asin = "urn:uuid:6F9619FF-8B86-D011-B42D-00C04FC964FF" },
                        [BookIdentifier(type: "uuid", value: "6f9619ff-8b86-d011-b42d-00c04fc964ff")])
         XCTAssertEqual(try identifiers { $0.asin = "B00EXAMPLE" }, [])
         XCTAssertEqual(try identifiers { $0.isbn = "0-306-40615-2"; $0.source = "urn:isbn:0306406152" },
-                       [isbn10])
+                       [isbn])
     }
 
     func testCoverFallbacks() throws {

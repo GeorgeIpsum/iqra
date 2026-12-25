@@ -11,12 +11,11 @@ import AppKit
 /// (position, annotations) is the caller's responsibility — the navigator reports position
 /// via the delegate and never mutates the source file.
 @MainActor public final class PDFNavigator: NSObject, Navigator, TextSelectable, RangeAnnotatable,
-                                             AppearanceConfigurable {
+                                             AppearanceConfigurable, MultiPageVisible {
     public let pdfView = PDFView()
     public weak var delegate: NavigatorDelegate?
 
     private let document: PDFDocument
-    private let initialLocator: Locator?
     private var pageObserver: NSObjectProtocol?
     private var searchTask: Task<Void, Never>?
     private var selectionObserver: NSObjectProtocol?
@@ -24,19 +23,37 @@ import AppKit
     /// tap hit-test can find/reverse-look-up them. In-memory only — never written to the file.
     private var pdfAnnotationsByID: [UUID: [PDFAnnotation]] = [:]
 
+    private var settings: ReaderSettings
+    private var areaSize = CGSize.zero
+    private var showsSpreads = false
+    /// The page the reader is on. PDFKit names one page of a visible spread as current, not
+    /// necessarily this one, so the reader's own page is kept here: it survives switching
+    /// between one and two pages, and is what gets saved.
+    private var currentIndex: Int
+    /// False until the saved page is showing. Page changes PDFKit reports while it lays the
+    /// document out are not the reader's.
+    private var isRestored = false
+
     public var pageCount: Int { document.pageCount }
 
-    public init?(bookID: UUID, bookFileURL: URL, initialLocator: Locator?) {
+    /// The pages on screen, in order: one, or the two of a spread.
+    public var visiblePages: [Int] {
+        showsSpreads ? Self.spread(containing: currentIndex, pageCount: pageCount) : [currentIndex]
+    }
+
+    public init?(bookID: UUID, bookFileURL: URL, initialLocator: Locator?, settings: ReaderSettings = .default) {
         guard let doc = PDFDocument(url: bookFileURL), doc.pageCount > 0 else { return nil }
         self.document = doc
-        self.initialLocator = initialLocator
+        self.currentIndex = min(max(0, initialLocator?.spineIndex ?? 0), doc.pageCount - 1)
+        self.settings = settings
         super.init()
+        applyTheme()
     }
 
     public func start() {
         pdfView.document = document
         pdfView.autoScales = true
-        pdfView.displayMode = .singlePage
+        applyDisplayMode()
         pdfView.displayDirection = .horizontal
         pdfView.pageShadowsEnabled = true
 
@@ -44,14 +61,13 @@ import AppKit
                                    toc: Self.toc(from: document))
 
         // Restore to the saved page after layout (setting document doesn't lay out synchronously).
-        let restoreIndex = initialLocator.map { min(max(0, $0.spineIndex), document.pageCount - 1) }
         Task { @MainActor in
-            if let idx = restoreIndex, let page = document.page(at: idx) { pdfView.go(to: page) }
-            self.emitRelocate()
+            self.isRestored = true
+            self.show(self.currentIndex)
         }
         pageObserver = NotificationCenter.default.addObserver(
             forName: .PDFViewPageChanged, object: pdfView, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.emitRelocate() }
+            Task { @MainActor in self?.pageChanged() }
         }
         selectionObserver = NotificationCenter.default.addObserver(
             forName: .PDFViewSelectionChanged, object: pdfView, queue: .main) { [weak self] _ in
@@ -61,18 +77,74 @@ import AppKit
     }
 
     public func goTo(locator: Locator) {
-        let idx = min(max(0, locator.spineIndex), document.pageCount - 1)
-        if let page = document.page(at: idx) { pdfView.go(to: page) }
+        show(min(max(0, locator.spineIndex), pageCount - 1))
     }
 
-    public func next() { pdfView.goToNextPage(nil) }
-    public func prev() { pdfView.goToPreviousPage(nil) }
+    public func next() {
+        guard let last = visiblePages.last, last + 1 < pageCount else { return }
+        show(last + 1)
+    }
 
+    public func prev() {
+        guard let first = visiblePages.first, first > 0 else { return }
+        show(showsSpreads ? Self.spread(containing: first - 1, pageCount: pageCount)[0] : first - 1)
+    }
+
+    private func show(_ index: Int) {
+        currentIndex = index
+        if let page = document.page(at: index) { pdfView.go(to: page) }
+        emitRelocate()   // PDFKit reports nothing for a move within the visible spread
+    }
+
+    /// PDFKit turned a page: our own `show`, already reported, or a link, thumbnail or swipe.
+    private func pageChanged() {
+        guard isRestored, let page = pdfView.currentPage else { return }
+        let index = document.index(for: page)
+        guard !visiblePages.contains(index) else { return }
+        currentIndex = index
+        emitRelocate()
+    }
+
+    /// Reports the reader's own page, with the progress of the last page on screen: a book
+    /// that ends on a spread is finished once that spread shows.
     private func emitRelocate() {
-        guard let current = pdfView.currentPage else { return }
-        let idx = document.index(for: current)
-        delegate?.navigator(didRelocate: Self.pageLocator(pageIndex: idx, pageCount: document.pageCount,
-                                                          tocLabel: nil))
+        var locator = Self.pageLocator(pageIndex: currentIndex, pageCount: pageCount, tocLabel: nil)
+        locator.totalProgression = Self.pageLocator(pageIndex: visiblePages.last ?? currentIndex,
+                                                    pageCount: pageCount, tocLabel: nil).totalProgression
+        delegate?.navigator(didRelocate: locator)
+    }
+
+    // MARK: - Two pages
+
+    /// The pages shown together with `page`. The first page stands alone, as a cover does.
+    public nonisolated static func spread(containing page: Int, pageCount: Int) -> [Int] {
+        guard page > 0 else { return [0] }
+        let left = page.isMultiple(of: 2) ? page - 1 : page
+        return left + 1 < pageCount ? [left, left + 1] : [left]
+    }
+
+    /// Call whenever the page area changes size: two pages need it wider than it is tall.
+    public func updateLayout(for size: CGSize) {
+        areaSize = size
+        updateSpreads()
+    }
+
+    private func updateSpreads() {
+        let wanted = settings.pdfTwoPage && areaSize.width > areaSize.height
+        guard wanted != showsSpreads else { return }   // a plain resize must not move the page
+        showsSpreads = wanted
+        applyDisplayMode()
+        if isRestored { show(currentIndex) }
+    }
+
+    private func applyDisplayMode() {
+        pdfView.displaysAsBook = showsSpreads
+        pdfView.displayMode = showsSpreads ? .twoUp : .singlePage
+    }
+
+    private func applyTheme() {
+        pdfView.backgroundColor = PlatformColor(hex: settings.theme.background)
+        // (Page inversion for a true dark PDF is a PDFPage.draw override — deferred; background only.)
     }
 
     /// Reports the current text selection (or nil once cleared) via the delegate, carrying a
@@ -137,9 +209,9 @@ import AppKit
     }
 
     public nonisolated static func pageLocator(pageIndex: Int, pageCount: Int, tocLabel: String?) -> Locator {
-        let denom = Double(max(1, pageCount - 1))
-        return Locator(spineIndex: pageIndex, cfi: nil,
-                       totalProgression: Double(pageIndex) / denom, tocLabel: tocLabel)
+        // The only page of a one-page book is also its last.
+        let progression = pageCount > 1 ? Double(pageIndex) / Double(pageCount - 1) : 1
+        return Locator(spineIndex: pageIndex, cfi: nil, totalProgression: progression, tocLabel: tocLabel)
     }
 
     /// Flatten the PDF outline into our TOCItem tree. `href` carries the destination page index
@@ -194,8 +266,9 @@ extension PDFNavigator {
 
 extension PDFNavigator {
     public func apply(settings: ReaderSettings) {
-        pdfView.backgroundColor = PlatformColor(hex: settings.theme.background)
-        // (Page inversion for a true dark PDF is a PDFPage.draw override — deferred; background only.)
+        self.settings = settings
+        applyTheme()
+        updateSpreads()
     }
 }
 

@@ -206,28 +206,78 @@ const openMOBI = async () => {
     return book
 }
 
+// Moves are the opening of the book and every jump. foliate can't run two at once: the one that
+// loads last wins, whichever was asked for last, and the other may never settle. So they run one
+// at a time, and of those asked for meanwhile only the newest is kept. The app is told when the
+// page is busy with them; places reported until it is idle again can be ones passed on the way.
+let nextMove = null
+let isBusy = false
+let turning = null   // a page turn, which can load a section too
+const setBusy = busy => {
+    isBusy = busy
+    // Swipes and links in the page would start moves of foliate's own.
+    view.style.pointerEvents = busy ? 'none' : ''
+    post({ type: 'busy', busy })
+}
+const move = async start => {
+    nextMove = start
+    if (isBusy) return
+    setBusy(true)
+    await turning
+    while (nextMove) {
+        const current = nextMove
+        nextMove = null
+        try { await current() }
+        catch (err) { post({ type: 'error', message: String(err?.message ?? err) }) }
+    }
+    setBusy(false)
+}
+const turnPage = turn => {
+    if (isBusy) return   // the page being turned is about to go
+    turning = turn().catch(err => post({ type: 'error', message: String(err?.message ?? err) }))
+}
+const jump = target => { move(() => view.goTo(target)) }
+view.addEventListener('link', e => {
+    e.preventDefault()
+    jump(e.detail.href)
+})
+
+let hasPlace = false
+view.addEventListener('relocate', () => { hasPlace = true })
+
+// Goes to the saved place or the start of the text. foliate gives up quietly if that part of the
+// book is missing or misnamed; the rest may still be fine, so then take the first that shows.
+const showOpeningPlace = async lastCFI => {
+    try { await view.init({ lastLocation: lastCFI ?? undefined, showTextStart: true }) }
+    catch (err) { console.error(err) }
+    const sections = [...view.book.sections.entries()]
+    const inOrder = sections.filter(([, s]) => s.linear !== 'no')
+    const others = sections.filter(([, s]) => s.linear === 'no')
+    for (const [index] of [...inOrder, ...others]) {
+        if (hasPlace) return
+        await view.goTo(index)
+    }
+    if (!hasPlace) throw new Error("None of this book's pages could be shown.")
+}
+
 window.iqra = {
-    async start(config) {
-        try {
-            const book = config.format === 'mobi' ? await openMOBI() : await openEPUB()
-            await view.open(book)
-            sectionHrefs = (book.sections ?? []).map(s => s.id ?? null)
-            applySettings(config.settings)
-            post({
-                type: 'loaded',
-                title: typeof book.metadata?.title === 'string'
-                    ? book.metadata.title
-                    : Object.values(book.metadata?.title ?? {})[0] ?? null,
-                toc: flattenTOC(book.toc),
-            })
-            await view.init({ lastLocation: config.lastCFI ?? undefined, showTextStart: true })
-        } catch (err) {
-            post({ type: 'error', message: String(err?.message ?? err) })
-        }
-    },
-    goTo: target => view.goTo(target),
-    next: () => view.next(),
-    prev: () => view.prev(),
+    start: config => move(async () => {
+        const book = config.format === 'mobi' ? await openMOBI() : await openEPUB()
+        await view.open(book)
+        sectionHrefs = (book.sections ?? []).map(s => s.id ?? null)
+        applySettings(config.settings)
+        post({
+            type: 'loaded',
+            title: typeof book.metadata?.title === 'string'
+                ? book.metadata.title
+                : Object.values(book.metadata?.title ?? {})[0] ?? null,
+            toc: flattenTOC(book.toc),
+        })
+        await showOpeningPlace(config.lastCFI)
+    }),
+    goTo: jump,
+    next: () => turnPage(() => view.next()),
+    prev: () => turnPage(() => view.prev()),
     setAppearance: s => applySettings(s),
     addAnnotation(a) {
         const entry = { value: a.cfi, color: a.color, kind: a.kind, id: a.id }
