@@ -153,6 +153,24 @@ final class MOBINavigatorTests: XCTestCase {
         XCTAssertTrue(errors.contains { $0.contains("DRM") }, "\(errors)")
     }
 
+    /// foliate reads a 2-byte EXTH 121 payload as the KF8 boundary. The guard must follow
+    /// the header foliate actually opened, not its own reading of the EXTH block.
+    @MainActor
+    func testDRMFlaggedKF8HalfBehindShortBoundaryFailsWithError() async throws {
+        var kf8 = MOBIFixture()
+        kf8.version = 8
+        kf8.encryption = 2
+        var fixture = MOBIFixture()
+        fixture.extraImages = [Self.headerRecord(of: kf8.data())]
+        var exth = Data("EXTH".utf8)
+        exth.append(contentsOf: [0, 0, 0, 22, 0, 0, 0, 1])      // block length, one record
+        exth.append(contentsOf: [0, 0, 0, 121, 0, 0, 0, 10])    // type 121, record length 10
+        exth.append(contentsOf: [0, 2, 0, 0])                   // u16 boundary = 2, then padding
+        fixture.rawEXTHOverride = exth
+        let errors = try await errorsRefusing(fixture.write(to: dir))
+        XCTAssertTrue(errors.contains { $0.contains("DRM") }, "\(errors)")
+    }
+
     @MainActor
     func testNonMOBIBytesInMOBIFormatFail() async throws {
         let file = dir.appendingPathComponent("zeros.mobi")

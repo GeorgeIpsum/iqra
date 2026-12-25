@@ -62,6 +62,49 @@ final class MOBINavigatorFeatureTests: XCTestCase {
         XCTAssertEqual(recorder.errors, [])
     }
 
+    /// A book's own text and box colours must not survive a dark theme (dark blue on
+    /// near-black is unreadable), but are left alone on a light one.
+    @MainActor
+    func testDarkThemeOverridesBookColours() async throws {
+        var fixture = MOBIFixture()
+        fixture.chapters = [.init(title: "One", bodyHTML: """
+            <p id="navy" style="color:#000080">navy words</p>
+            <div id="box" style="background-color:#ffffff"><font id="font" color="#333333">grey words</font></div>
+            <p><a id="link" href="http://example.invalid/">a link</a></p>
+            """)]
+        let recorder = MOBIRecorder()
+        let nav = makeNavigator(try fixture.write(to: dir), recorder)
+        nav.start()
+        try await waitUntil("first page", recorder) { !recorder.locators.isEmpty }
+
+        func style(_ id: String, _ property: String) async throws -> String? {
+            try await nav.webView.evaluateJavaScript("""
+                (() => { const doc = document.querySelector('foliate-view').renderer.getContents()[0]?.doc
+                         const element = doc?.getElementById('\(id)')   // absent while a section is laid out again
+                         return element ? getComputedStyle(element).\(property) : null })()
+                """) as? String
+        }
+        try await waitUntil("the chapter", recorder) { try await style("navy", "color") != nil }
+        let navyOnLight = try await style("navy", "color")
+        XCTAssertEqual(navyOnLight, "rgb(0, 0, 128)")
+        let boxOnLight = try await style("box", "backgroundColor")
+        XCTAssertEqual(boxOnLight, "rgb(255, 255, 255)")
+
+        var dark = ReaderSettings.default
+        dark.theme = .dark
+        nav.apply(settings: dark)
+        try await waitUntil("the dark theme", recorder) {
+            try await style("navy", "color") == "rgb(214, 214, 214)"
+        }
+        let font = try await style("font", "color")
+        XCTAssertEqual(font, "rgb(214, 214, 214)")
+        let box = try await style("box", "backgroundColor")
+        XCTAssertEqual(box, "rgba(0, 0, 0, 0)")
+        let link = try await style("link", "color")
+        XCTAssertNotEqual(link, "rgb(214, 214, 214)", "links stay distinguishable")
+        XCTAssertEqual(recorder.errors, [])
+    }
+
     /// Chapter content tries to run a script, forge bridge messages and load remote files.
     /// A local server stands in for the remote host, so that a load that gets out is seen:
     /// a request to `example.invalid` alone would fail with or without any protection.

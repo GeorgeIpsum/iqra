@@ -104,20 +104,12 @@ deliberately left out; it is not built for any format.
   real DRM-protected files.
 - **Quarantine reasons show raw enum names** in the UI.
 - **A KF8 with no EXTH is quarantined** as unsupported.
-- **First post-merge ticket — the DRM guard shares import's blind spots:**
-  the reader's guard (`bridge.js`) and import (`MOBIFile`) differ from foliate
-  in the same ways. foliate reads EXTH 121 as a u32 only when the payload is
-  exactly 4 bytes (u16 for 2 bytes, the first byte otherwise) and does not
-  stop at an EXTH record shorter than 8 bytes. Both of ours stop at such a
-  record, and on a non-4-byte payload they either find no boundary (shorter
-  than 4) or read its first 4 bytes (longer), so they can miss the KF8 half
-  foliate picks. A deliberately crafted combined file could therefore pass
-  both, and foliate would open an encrypted KF8 half (scrambled text in the
-  sandboxed frame; crafted files only).
-  Proposed fix: after `MOBI.open` returns, check
-  `book.mobi.headers.palmdoc.encryption` (the header foliate actually used)
-  and drop the hand-rolled EXTH walk.
-- **Bridge EXTH walk is bounded by file size,** not by record 0.
+- **DRM guard in the reader — done (branch `post-m5-cleanup`).** The
+  bridge no longer walks EXTH itself: it checks the first header, lets
+  foliate open the file, then checks the encryption field of the header
+  foliate actually used (`testDRMFlaggedKF8HalfBehindShortBoundaryFailsWithError`,
+  a 2-byte EXTH 121). **Import (`MOBIFile`) still has the old blind spot:**
+  such a crafted combined file imports and is then refused on open.
 - **Header-record copies in `MOBIFile` have no size cap** beyond file size.
 - **Identifier de-duplication in `MOBIMetadataExtractor` is quadratic** in the
   number of distinct identifiers.
@@ -169,9 +161,14 @@ Run through the real app by computer control. **Passed:**
 
 **Not checked:**
 
-- **Find in Book.** Typing a query works but submitting needs a real Return
-  keypress, which background control cannot send (same gap as M4). Before
-  submit the panel already reads "No Results for …", which is misleading.
+- **Find in Book: was broken, fixed in `b1a1b71`.** On macOS Return never
+  started a search for any format: `.searchable` + `.onSubmit(of: .search)`
+  does not fire inside a sheet, and the panel showed "No Results" for any
+  typed text. The macOS panel now uses a plain `TextField` with `.onSubmit`.
+  Confirmed in the app on Alice `.azw3`: results list by chapter and a
+  result click jumps to the passage. Still unchecked: `.mobi`, EPUB and PDF
+  through the same panel, and **iOS, which still uses `.searchable` and may
+  have the same fault**. No automated test (the app target has none).
 - Appearance **theme** switch (only text size was exercised).
 - No sample has a "Last, First" author, an EPUB sharing an ISBN with a
   MOBI, or a long single-section MOBI, so those reviewer checks stay open.
@@ -179,9 +176,14 @@ Run through the real app by computer control. **Passed:**
 
 **Findings (none block import or reading):**
 
-- **Dark theme does not override a book's own text colours.** Alice's
-  chapter subtitles are dark blue on near-black; the Hindi body text in
-  `Around the World` is dark grey on near-black and hard to read.
+- **Dark theme did not override a book's own text colours — fixed
+  (branch `post-m5-cleanup`).** Alice's chapter subtitles were dark blue on
+  near-black and the Hindi body text in `Around the World` dark grey on
+  near-black. On a dark theme the reader now forces inherited text colour
+  and transparent box backgrounds on book content, with a fixed link
+  colour; light and sepia are unchanged
+  (`testDarkThemeOverridesBookColours`). Hindi chapter confirmed readable
+  in the app.
 - **`famouspaintings` lays out badly.** The book is built as fixed panels
   (sidebar + content box); in the paginated reader the text is squeezed
   into a narrow column inside a white box. Fixed-layout KF8 is not handled.
