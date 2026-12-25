@@ -30,6 +30,21 @@ final class RecordsTests: XCTestCase {
         XCTAssertEqual(try store.fetchAuthors(bookID: bookID), ["Ursula K. Le Guin"])
     }
 
+    func testUserMessages() {
+        func message(_ status: String, _ rejection: String? = nil) -> String {
+            ImportItemRecord(id: "1", sourceBookmark: nil, sourceDisplayPath: "/a.epub", status: status,
+                             rejection: rejection, message: nil, attemptCount: 1, createdAt: Date(),
+                             updatedAt: Date(), bookId: nil).userMessage
+        }
+        XCTAssertEqual(message("quarantined", "drmProtected"), "Protected by DRM, so iqra can't open it.")
+        XCTAssertEqual(message("quarantined", "unsupportedFormat"), "iqra doesn't support this kind of file.")
+        XCTAssertEqual(message("quarantined", "corruptContainer"), "The file is damaged or can't be read.")
+        XCTAssertEqual(message("failed"), "The import didn't finish. Try importing it again.")
+        XCTAssertEqual(message("pending"),
+                       "Waiting for your answer about a possible duplicate. Import it again to choose.")
+        XCTAssertEqual(message("quarantined", "somethingNew"), "The import didn't finish. Try importing it again.")
+    }
+
     func testContributorsAreDeduplicatedAcrossBooks() throws {
         let dbm = try DatabaseManager.inMemory()
         let store = LibraryStore(dbm: dbm)

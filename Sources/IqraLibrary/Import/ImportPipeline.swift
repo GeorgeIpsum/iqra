@@ -308,6 +308,14 @@ public final class ImportPipeline {
                     sourceBookmark = COALESCE(excluded.sourceBookmark, import_item.sourceBookmark),
                     updatedAt = excluded.updatedAt, bookId = excluded.bookId
                 """, arguments: [id, bookmark, path, status, rejection?.rawValue, message, Date(), Date(), bookId])
+            // This import has reached an outcome, so it replaces what earlier tries at the same
+            // path left in the "Not Imported" list.
+            if status != "importing" {
+                try db.execute(sql: """
+                    DELETE FROM import_item WHERE sourceDisplayPath = ? AND id <> ?
+                    AND status IN ('quarantined', 'failed', 'pending')
+                    """, arguments: [path, id])
+            }
         }
     }
 }
