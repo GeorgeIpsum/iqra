@@ -239,7 +239,8 @@ final class EPUBNavigatorAnnotationTests: XCTestCase {
             redrawnCount = try await nav.webView.evaluateJavaScript("""
                 (() => {
                   const c = document.querySelector('foliate-view').renderer.getContents()[0];
-                  return c.index === 0 ? c.overlayer.element.childElementCount : -1;
+                  // The section is current for a moment before its new overlayer is attached.
+                  return c?.index === 0 ? c.overlayer?.element.childElementCount ?? -1 : -1;
                 })()
                 """) as? Int ?? -1
             if redrawnCount == 1 { break }
