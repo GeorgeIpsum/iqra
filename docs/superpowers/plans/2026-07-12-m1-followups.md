@@ -255,10 +255,20 @@ spinner on `Around the World`.
 
 **Deferred:**
 
-- Places passed while a book opens or jumps are saved for a moment before the
-  real one; quitting in that instant would lose the reader's place. Older than
-  this branch.
 - The Appearance popover opens over the text, not under its button.
+- iOS may re-theme an open book for a moment when the app goes to the
+  background under Match system. Suspected; check in the iOS pass.
+- The library's toolbar button still says "Quarantine"; its sheet says "Not
+  Imported".
+- What happens after a failed open (the book is tried afresh next time) is app
+  code without tests, checked by reading only.
+
+**Fixed after the whole-branch review:** the reader page now runs one move at
+a time and reports only the place it arrives at. Before, pressing Next while a
+book opened could leave it covered and lose its place, a slow jump could
+overtake a later one, some flawed books never opened, a theme chosen while a
+book opened was lost, and a book that kept crashing the web process reloaded
+for ever. The Next case was repeated in the real app.
 
 ## Before first user-visible release (pre-release schema edits are free)
 
