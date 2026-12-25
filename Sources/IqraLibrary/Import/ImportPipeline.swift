@@ -52,14 +52,15 @@ public final class ImportPipeline {
     }
 
     /// Routes a sniffed format to its metadata extractor. Formats with no extractor yet
-    /// (CBR, MOBI) are rejected as unsupported — the sniff guard in `importFile` filters them
+    /// (CBR) are rejected as unsupported — the sniff guard in `importFile` filters them
     /// first today, but widening that guard must degrade to quarantine, not a crash.
     static func extractMetadata(fileURL: URL, formatType: FormatType) -> ExtractionResult {
         switch formatType {
         case .epub: return EPUBMetadataExtractor.extract(fileURL: fileURL)
         case .pdf: return PDFMetadataExtractor.extract(fileURL: fileURL)
         case .cbz: return ComicMetadataExtractor.extract(fileURL: fileURL, formatType: formatType)
-        case .cbr, .mobi: return .rejected(.unsupportedFormat)
+        case .mobi: return MOBIMetadataExtractor.extract(fileURL: fileURL)
+        case .cbr: return .rejected(.unsupportedFormat)
         }
     }
 
@@ -76,8 +77,8 @@ public final class ImportPipeline {
         do {
             // 1. sniff — magic bytes, never extension
             guard case let .recognized(formatType) = try FormatSniffer.sniff(fileURL: url),
-                  formatType == .epub || formatType == .pdf || formatType == .cbz else {
-                // cbr/mobi arrive in a later milestone; everything unrecognized or
+                  formatType == .epub || formatType == .pdf || formatType == .cbz || formatType == .mobi else {
+                // cbr arrives in a later milestone; everything unrecognized or
                 // not-yet-supported quarantines
                 try upsertImportItem(id: itemID, path: url.path, status: "quarantined",
                                      rejection: .unsupportedFormat, bookId: nil)

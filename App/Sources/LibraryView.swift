@@ -12,10 +12,15 @@ struct LibraryView: View {
     // resolves to a per-extension dynamic type (`dyn.…`); a .cbz file on disk resolves to that
     // SAME dynamic identifier, so including it here enables .cbz selection. `.zip` would NOT
     // work — a .cbz doesn't report conformance to public.zip-archive. CBR stays out (deferred).
+    // Kindle files (.mobi, .azw3, .azw, .prc) are listed by extension for the same reason.
     private static let bookTypes: [UTType] = [
         UTType("org.idpf.epub-container") ?? .epub,
         .pdf,
         UTType(filenameExtension: "cbz"),
+        UTType(filenameExtension: "mobi"),
+        UTType(filenameExtension: "azw3"),
+        UTType(filenameExtension: "azw"),
+        UTType(filenameExtension: "prc"),
     ].compactMap { $0 }
 
     var body: some View {

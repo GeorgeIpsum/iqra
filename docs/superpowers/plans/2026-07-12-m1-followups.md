@@ -84,6 +84,142 @@ updates → quit mid-book → relaunch → reopen → position restored (± one 
 appearance popover applies dark theme + larger text live → switch to Scroll
 layout → TOC navigates to a chapter. On iOS Simulator: same book, swipe, rotate.
 
+## M5 (branch m5-mobi)
+
+M5 shipped MOBI 6 (`.mobi`, `.prc`, `.azw`) and KF8 (`.azw3`) support. Import
+reads title, authors, publisher, description, language, ISBN and cover.
+DRM quarantines as `drmProtected`; unsupported compression or a KF8 with no
+EXTH as `unsupportedFormat`; corrupt files as `corruptContainer`. The reader
+offers the same capabilities as EPUB (pagination, appearance, TOC, highlights,
+notes, bookmarks, in-book search, position restore). Annotation re-anchoring
+across reopen is proven by tests on a synthetic MOBI 6 and on a real KF8 file
+from a local, uncommitted sample folder. Duplicate matching stays ISBN-only
+(owner decision 2026-12-25). Library-wide content search (FTS) was
+deliberately left out; it is not built for any format.
+
+## M5 deferred
+
+- **No automated coverage** for real combined MOBI 6 + KF8 files (only
+  synthetic header-level tests), HUFF/CDIC compression, fixed-layout KF8, or
+  real DRM-protected files.
+- **Quarantine reasons show raw enum names** in the UI.
+- **A KF8 with no EXTH is quarantined** as unsupported.
+- **First post-merge ticket — the DRM guard shares import's blind spots:**
+  the reader's guard (`bridge.js`) and import (`MOBIFile`) differ from foliate
+  in the same ways. foliate reads EXTH 121 as a u32 only when the payload is
+  exactly 4 bytes (u16 for 2 bytes, the first byte otherwise) and does not
+  stop at an EXTH record shorter than 8 bytes. Both of ours stop at such a
+  record, and on a non-4-byte payload they either find no boundary (shorter
+  than 4) or read its first 4 bytes (longer), so they can miss the KF8 half
+  foliate picks. A deliberately crafted combined file could therefore pass
+  both, and foliate would open an encrypted KF8 half (scrambled text in the
+  sandboxed frame; crafted files only).
+  Proposed fix: after `MOBI.open` returns, check
+  `book.mobi.headers.palmdoc.encryption` (the header foliate actually used)
+  and drop the hand-rolled EXTH walk.
+- **Bridge EXTH walk is bounded by file size,** not by record 0.
+- **Header-record copies in `MOBIFile` have no size cap** beyond file size.
+- **Identifier de-duplication in `MOBIMetadataExtractor` is quadratic** in the
+  number of distinct identifiers.
+- **KF8 tests run only where the local sample folder exists**
+  (`IQRA_SAMPLES_DIR` or `~/Downloads/iqra-samples`).
+- **Alice `.azw3` sample cover** is a much smaller image than its `.mobi`
+  twin — check visually.
+- A pre-existing flaky EPUB annotation test was fixed (test-only) during M5.
+- Record 0 is copied about 3 times during header parsing (bounded by file size).
+- HTML entity decoding covers six named entities plus numeric, narrower than
+  foliate's.
+- With repeated EXTH 503/101/103/201 the library takes the first value and
+  foliate the last; an unknown text encoding is CP-1252 in the library and
+  UTF-8 in foliate.
+- CP-1252 decoding is duplicated between `MOBIFile` and the extractor, and
+  falls back to Latin-1 for the whole string.
+- A MOBI 6 file with the EXTH flag set but no `EXTH` magic imports and then
+  fails to open in the reader.
+- The KF8 cover scan fallback can pick the wrong image (EXTH 129 is the proper
+  pointer).
+- An unreadable file is quarantined as `corruptContainer`.
+- Corpus tests assume the owner's exact sample folder.
+- `settledLocator` in the MOBI reader tests has no deadline.
+- Pagination of a long single-section MOBI is untested.
+- Done: EXTH values are capped at 64 per type.
+- Pre-existing, not M5: the reader reloads unconditionally when the web content
+  process terminates, so a file that kills it would loop.
+- Annotations made on one attached format of a book are applied to another
+  format of the same book if the first goes missing.
+
+## Manual smoke test — M5 RUN 2026-12-25 (macOS, build of `e618d06`)
+
+Run through the real app by computer control. **Passed:**
+
+- Import picker accepts `.mobi` and `.azw3`; all eight samples imported in
+  one go. Seven new tiles with covers, titles and authors; `Sway.azw3`
+  raised the "Same identifier" prompt and **Attach to existing book** left
+  one Sway tile holding both formats. Nothing quarantined.
+- `Alices Adventures in Wonderland.azw3` (KF8) and `.mobi` (MOBI 6), each:
+  pages turn, progress % moves, Contents lists twelve chapters and jumps,
+  select → colour bar → highlight, bookmark, quit + relaunch → position,
+  highlight and bookmark restored. The `.azw3` also had a note added and
+  the Appearance text-size stepper reflowed the page with the highlight
+  still on its text.
+- `Around the World in 28 Languages`: Contents shows Māori, Tagalog,
+  Japanese, Korean, Chinese, Vietnamese, Khmer, Tamil, Hindi and more
+  correctly; the Hindi chapter renders; position restored on reopen.
+- `famouspaintings`: images render.
+
+**Not checked:**
+
+- **Find in Book.** Typing a query works but submitting needs a real Return
+  keypress, which background control cannot send (same gap as M4). Before
+  submit the panel already reads "No Results for …", which is misleading.
+- Appearance **theme** switch (only text size was exercised).
+- No sample has a "Last, First" author, an EPUB sharing an ISBN with a
+  MOBI, or a long single-section MOBI, so those reviewer checks stay open.
+- iOS.
+
+**Findings (none block import or reading):**
+
+- **Dark theme does not override a book's own text colours.** Alice's
+  chapter subtitles are dark blue on near-black; the Hindi body text in
+  `Around the World` is dark grey on near-black and hard to read.
+- **`famouspaintings` lays out badly.** The book is built as fixed panels
+  (sidebar + content box); in the paginated reader the text is squeezed
+  into a narrow column inside a white box. Fixed-layout KF8 is not handled.
+- **Slow first paint on the bigger books.** `Around the World` showed a
+  blank page for several seconds on open and after a Contents jump, with
+  no loading indicator; the MOBI books flash a white page before the dark
+  theme applies.
+- **Wide covers overflow their library tile.** The landscape
+  `famouspaintings` cover is cropped ("OUS TINGS") and its button frame is
+  353 pt wide, overlapping its neighbours.
+- **The two Alice covers differ.** The `.azw3` shows a different (interior)
+  illustration than the `.mobi`, consistent with the known KF8 cover-scan
+  minor (EXTH 129 not read).
+- The Appearance popover opened partly above the window's top edge while
+  the app was in the background; not confirmed with the app frontmost.
+
+## Noted for M6 (polish toward parity) — decided 2026-12-25
+
+- **A settings screen.** The app has no preferences window (macOS) or
+  settings page (iOS); reader appearance is the only stored setting. M6
+  builds the first one. Known tenants: more themes, the PDF two-page-spread
+  toggle (deferred from M4), and the duplicate-matching rule below.
+- **User-selectable duplicate matching.** M5 keeps matching ISBN-only (owner
+  decision). M6 adds a setting, at least "ISBN only" versus "ISBN or UUID":
+  the rule itself is one condition in `ImportPipeline.dedupe` (it skips
+  `"uuid"` identifiers today) plus tests for both modes. A "same title and
+  author" option is a larger slice (normalisation, false positives) and is
+  optional. The setting affects future imports only; merging books already
+  imported as duplicates is a separate, bigger feature.
+- **ISBN values are stored differently per format.** The EPUB extractor stores
+  the raw `dc:identifier` text; the MOBI extractor stores digits only
+  (hyphens and spaces stripped, upper-cased). Dedupe compares exactly, so an
+  EPUB with a hyphenated ISBN and a MOBI of the same book import as two books
+  without a prompt; ISBN-10 and ISBN-13 of one book never match either. Fixing
+  it means sharing one normaliser across extractors plus a one-off
+  normalisation of existing `identifier` rows. Not done in M5 because M5 must
+  not change EPUB import output.
+
 ## Before first user-visible release (pre-release schema edits are free)
 
 - **Plan-level decision:** `identifier` / `book_contributor` / `book_tag` lack
@@ -158,7 +294,8 @@ windowed pager. These remain open:
   doesn't support cheap random-access reads. The viewer/cache/model layers
   are already format-agnostic, so this is a clean later add, not a
   redesign.
-- **MOBI:** still open, targeted for M5.
+- ~~**MOBI:** still open, targeted for M5.~~
+  **DONE (M5)** — see "M5 (branch m5-mobi)" above.
 - **PDF dark-mode page inversion:** deferred — dark mode currently only
   swaps the reader chrome background, not the rendered page content (no
   per-pixel inversion/recoloring of the PDF page itself).

@@ -13,9 +13,12 @@ enum NavigatorFactory {
                                 initialLocator: Locator?, settings: ReaderSettings,
                                 caches: LibraryPaths.Caches) -> (any Navigator)? {
         switch formatType {
-        case .epub, .mobi:   // MOBI renders through the same foliate engine (M5); EPUB today
+        case .epub:
             return EPUBNavigator(bookID: bookID, bookFileURL: formatURL,
-                                 initialLocator: initialLocator, settings: settings)
+                                 initialLocator: initialLocator, settings: settings, format: .epub)
+        case .mobi:   // MOBI 6 and KF8 render through the same foliate engine
+            return EPUBNavigator(bookID: bookID, bookFileURL: formatURL,
+                                 initialLocator: initialLocator, settings: settings, format: .mobi)
         case .pdf:
             return PDFNavigator(bookID: bookID, bookFileURL: formatURL, initialLocator: initialLocator)
         case .cbz:

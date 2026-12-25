@@ -34,10 +34,12 @@ let package = Package(
                 .copy("ReaderAssets"),
             ]
         ),
+        .target(name: "IqraTestSupport", path: "Tests/IqraTestSupport"),
         .testTarget(name: "IqraCoreTests", dependencies: ["IqraCore"]),
-        .testTarget(name: "IqraLibraryTests", dependencies: ["IqraLibrary"]),
+        .testTarget(name: "IqraLibraryTests", dependencies: ["IqraLibrary", "IqraTestSupport"]),
         .testTarget(name: "IqraReaderTests", dependencies: [
             "IqraReader",
+            "IqraTestSupport",
             .product(name: "ZIPFoundation", package: "ZIPFoundation"),
         ]),
     ]

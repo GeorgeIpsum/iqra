@@ -2,10 +2,13 @@
 import Foundation
 import WebKit
 
-/// Owns one WKWebView rendering one EPUB via foliate-js. All communication with page JS
-/// goes through the single `iqra` message channel; all durable state is the caller's
-/// responsibility (persist on every relocate — the DB, not the web view, is the source
-/// of truth; spec "Process-kill recovery contract").
+/// How the reader page must parse the book file. Raw values are the bridge's `config.format`.
+public enum ReflowableFormat: String, Sendable { case epub, mobi }
+
+/// Owns one WKWebView rendering one reflowable book (EPUB, MOBI 6 or KF8) via foliate-js.
+/// All communication with page JS goes through the single `iqra` message channel; all
+/// durable state is the caller's responsibility (persist on every relocate — the DB, not
+/// the web view, is the source of truth; spec "Process-kill recovery contract").
 @MainActor
 public final class EPUBNavigator: NSObject, Navigator, AppearanceConfigurable, TextSelectable,
                                    RangeAnnotatable, Searchable {
@@ -16,12 +19,14 @@ public final class EPUBNavigator: NSObject, Navigator, AppearanceConfigurable, T
     private let bookID: UUID
     private var settings: ReaderSettings
     private let initialLocator: Locator?
+    private let format: ReflowableFormat
 
     public init(bookID: UUID, bookFileURL: URL, initialLocator: Locator?,
-                settings: ReaderSettings) {
+                settings: ReaderSettings, format: ReflowableFormat = .epub) {
         self.bookID = bookID
         self.settings = settings
         self.initialLocator = initialLocator
+        self.format = format
 
         let resolver = BookResourceResolver(bookID: bookID, bookFileURL: bookFileURL)
         let config = WKWebViewConfiguration()
@@ -123,7 +128,7 @@ public final class EPUBNavigator: NSObject, Navigator, AppearanceConfigurable, T
         guard let dict = body as? [String: Any], let type = dict["type"] as? String else { return }
         switch type {
         case "ready":
-            var config: [String: Any] = [:]
+            var config: [String: Any] = ["format": format.rawValue]
             if let data = try? JSONEncoder().encode(settings),
                let obj = try? JSONSerialization.jsonObject(with: data) {
                 config["settings"] = obj
