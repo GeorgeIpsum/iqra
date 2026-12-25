@@ -23,6 +23,9 @@ final class ReaderViewModel: NavigatorDelegate {
     private(set) var searchHits: [SearchHit] = []
     private(set) var isSearching = false
     var searchQuery = ""
+    /// The query of the last submitted search; nil until one is run. "No results" is only
+    /// meaningful for a query that was actually searched, not for text still being typed.
+    private(set) var searchedQuery: String?
 
     var settings: ReaderSettings {
         didSet {
@@ -171,12 +174,12 @@ final class ReaderViewModel: NavigatorDelegate {
         guard let searchable = navigator as? Searchable else { return }
         let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { clearSearch(); return }
-        searchHits = []; isSearching = true
+        searchHits = []; isSearching = true; searchedQuery = q
         searchable.search(query: q)
     }
 
     func clearSearch() {
-        searchHits = []; isSearching = false; searchQuery = ""
+        searchHits = []; isSearching = false; searchQuery = ""; searchedQuery = nil
         (navigator as? Searchable)?.clearSearch()
     }
 
