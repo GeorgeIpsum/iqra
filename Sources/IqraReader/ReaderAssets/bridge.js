@@ -123,6 +123,14 @@ view.addEventListener('show-annotation', ({ detail: { value } }) => {
 const flattenTOC = items => (items ?? []).map(({ label, href, subitems }) =>
     ({ label: label ?? '', href: href ?? null, subitems: subitems?.length ? flattenTOC(subitems) : null }))
 
+// Perceived brightness of a #rrggbb colour, below the midpoint.
+const isDark = hex => {
+    const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex ?? '')
+    if (!m) return false
+    const [r, g, b] = m.slice(1).map(h => parseInt(h, 16))
+    return 0.299 * r + 0.587 * g + 0.114 * b < 128
+}
+
 const getCSS = s => [`
     @namespace epub "http://www.idpf.org/2007/ops";
     html { color-scheme: light dark; }
@@ -135,6 +143,11 @@ const getCSS = s => [`
         text-align: ${s.justify ? 'justify' : 'start'};
     }
     ${s.fontFamily ? `html, body, p, li, blockquote, dd { font-family: ${s.fontFamily} !important; }` : ''}
+    ${isDark(s.theme.background) ? `
+    /* A book's own colours assume a light page: dark text and white boxes are unreadable
+       on a dark one. Images are untouched. */
+    body * { color: inherit !important; background-color: transparent !important; }
+    a:any-link, a:any-link * { color: #8ab4f8 !important; }` : ''}
 `]
 
 const applySettings = s => {
@@ -167,45 +180,30 @@ const readUint = async (blob, offset, size) => {
 
 // foliate's parser ignores the encryption field and would render scrambled text. Import
 // already refuses such files; this covers one that reaches the reader anyway.
-const isEncryptedMOBI = async blob => {
-    const recordCount = await readUint(blob, 76, 2)
-    const recordOffset = index => readUint(blob, 78 + index * 8, 4)
-    const isEncrypted = async start => await readUint(blob, start + 12, 2) !== 0
+const DRM_MESSAGE = 'This book is DRM-protected and can\'t be opened.'
 
-    const start = await recordOffset(0)
-    if (await isEncrypted(start)) return true
-
-    // A combined file has a second header, for its KF8 half, at the record EXTH 121 names.
-    const version = await readUint(blob, start + 36, 4)
-    const hasEXTH = await readUint(blob, start + 128, 4) & 0x40
-    if (version >= 8 || !hasEXTH) return false
-    const exth = start + 16 + await readUint(blob, start + 20, 4)
-    const count = await readUint(blob, exth + 8, 4)
-    let boundary = null
-    for (let i = 0, offset = exth + 12; i < count && offset + 8 <= blob.size; i++) {
-        const type = await readUint(blob, offset, 4)
-        const length = await readUint(blob, offset + 4, 4)
-        if (length < 8) break
-        if (type === 121 && length >= 12) boundary = await readUint(blob, offset + 8, 4)
-        offset += length
-    }
-    if (boundary == null || boundary >= recordCount) return false
-    const kf8 = await recordOffset(boundary)
-    // Without a MOBI header there, foliate falls back to the MOBI 6 half.
-    const magic = await blob.slice(kf8 + 16, kf8 + 20).text()
-    return magic === 'MOBI' && await isEncrypted(kf8)
-}
-
-// The parser is imported here so that opening an EPUB does not load it.
 const openMOBI = async () => {
     const res = await fetch('/book')
     if (!res.ok) throw new Error(`book fetch failed: ${res.status}`)
     const blob = await res.blob()
     const { isMOBI, MOBI } = await import('./vendor/foliate-js/mobi.js')
     if (!(await isMOBI(blob))) throw new Error('not a MOBI file')
-    if (await isEncryptedMOBI(blob)) throw new Error('This book is DRM-protected and can\'t be opened.')
+    // The first header, before foliate reads any text with it.
+    const start = await readUint(blob, 78, 4)
+    if (await readUint(blob, start + 12, 2) !== 0) throw new Error(DRM_MESSAGE)
     const { unzlibSync } = await import('./vendor/foliate-js/vendor/fflate.js')
-    return await new MOBI({ unzlib: unzlibSync }).open(blob)
+    // A combined file has a second header for its KF8 half, and foliate decides which one
+    // to use. Ask foliate which header it took rather than second-guessing its EXTH parsing.
+    const mobi = new MOBI({ unzlib: unzlibSync })
+    const usedEncryptedHeader = () => (mobi.headers?.palmdoc?.encryption ?? 0) !== 0
+    let book
+    try {
+        book = await mobi.open(blob)
+    } catch (err) {
+        throw usedEncryptedHeader() ? new Error(DRM_MESSAGE) : err
+    }
+    if (usedEncryptedHeader()) throw new Error(DRM_MESSAGE)
+    return book
 }
 
 window.iqra = {
