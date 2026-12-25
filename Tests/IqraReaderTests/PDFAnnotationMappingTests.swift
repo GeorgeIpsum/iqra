@@ -40,4 +40,26 @@ final class PDFAnnotationMappingTests: XCTestCase {
         XCTAssertEqual(anns[0].bounds.width, 100, accuracy: 0.001)
         XCTAssertNotNil(anns[0].color)
     }
+
+    func testQuadsFromLineBoundsDropsDegenerateRects() {
+        let real = CGRect(x: 10, y: 20, width: 100, height: 12)
+        let quads = PDFAnnotationMapping.quads(fromLineBounds: [
+            .zero, real, CGRect(x: 5, y: 5, width: 0, height: 12), .null,
+        ])
+        XCTAssertEqual(quads.count, 1)
+        XCTAssertEqual(PDFAnnotationMapping.rect(from: try XCTUnwrap(quads.first)), real)
+    }
+
+    func testAnchorNeverCarriesEmptyQuads() throws {
+        // A selection spanning two pages anchors to its first page; lines on the other page have
+        // no bounds there and must not come through as zero-area highlight quads.
+        let url = try PDFFixtures.makePDF(pageCount: 2, texts: ["needle one", "needle two"], dir: dir)
+        let doc = try XCTUnwrap(PDFDocument(url: url))
+        let hits = doc.findString("needle", withOptions: [.caseInsensitive])
+        XCTAssertEqual(hits.count, 2)
+        let sel = hits[0]; sel.add(hits[1])
+        let anchor = try XCTUnwrap(PDFAnnotationMapping.anchor(from: sel, in: doc))
+        XCTAssertEqual(anchor.pageIndex, 0)
+        for q in anchor.quads { XCTAssertFalse(PDFAnnotationMapping.rect(from: q).isEmpty, "\(q)") }
+    }
 }
