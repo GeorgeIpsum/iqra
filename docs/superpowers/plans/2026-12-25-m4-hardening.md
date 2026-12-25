@@ -66,6 +66,7 @@
 - [ ] **Step 3: Implement** per Behaviour. The parser is an `XMLParserDelegate` collecting characters inside `Manga`, mirroring `ComicInfoParser.title` in `ComicMetadataExtractor.swift`. Update the `loadManifest` doc comment.
 - [ ] **Step 4: Run.** `swift test --filter ComicExtractorTests` then `swift test --filter ComicNavigatorTests`.
 - [ ] **Step 5: Commit.** `git commit -m "fix: parse ComicInfo Manga direction; re-extract comics with evicted pages or stale manifests"`
+- [ ] **Step 6 (ticket 11, found in the 2026-12-25 smoke pass): comic title is a UUID.** `ComicNavigator.loadAndStart` reports `cbz.deletingPathExtension().lastPathComponent` as the title, but the app hands it the managed copy `<formatID>.cbz`, so the reader title bar shows a UUID. The navigator does not know the book's title: report `title: nil`. Failing test first in `ComicNavigatorTests`: `testDoesNotReportManagedFileNameAsTitle` — recorder captures the `navigatorDidLoad` title; assert it is nil. Task 6 supplies the catalogue title in the view model. Commit: `git commit -m "fix: comic navigator no longer reports the managed file name as the title"`
 
 ### Task 2: Comic view — decode-failure placeholder + RTL arrow keys
 
@@ -150,8 +151,9 @@ No behaviour change and no test; the gate is the app build.
 - [ ] **Step 2: Fix comments.**
   - Line 107 becomes "Idempotent: navigators key overlays by anchor (EPUB: CFI; PDF: annotation id), so re-adding is a redraw, not a dupe."
   - Lines 256 and 259: "at the same CFI" becomes "at the same anchor"; "idempotency by CFI" becomes "idempotency by `anchorKey`".
+- [ ] **Step 2b (ticket 11): catalogue title fallback.** In `navigatorDidLoad`, when the navigator's title is nil or blank, use the book's catalogue title (read once in `init?` from `LibraryStore`). Fixes comics (Task 1 Step 6) and PDFs with no title attribute. No app test target; gate is build plus the manual check that the comic reader's title bar reads "test-comic".
 - [ ] **Step 3: Build.** Task 2 Step 3 command.
-- [ ] **Step 4: Commit.** `git commit -m "chore: remove dead canSelectText; refresh anchorKey comments"`
+- [ ] **Step 4: Commit.** `git commit -m "chore: remove dead canSelectText; refresh anchorKey comments; fall back to catalogue title"`
 
 ### Task 7: Close out
 
