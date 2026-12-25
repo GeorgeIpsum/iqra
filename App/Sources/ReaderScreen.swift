@@ -22,12 +22,20 @@ struct ReaderScreen: View {
     @State private var showTOC = false
     @State private var showAnnotations = false
     @State private var showSearch = false
+    @State private var showJumpSpinner = false
     // Defaults to "infinite" so, before the first layout pass reports a real size, the
     // clamp math below is a no-op and behaves exactly like the old top/left-only clamp.
     @State private var containerSize = CGSize(width: CGFloat.infinity, height: CGFloat.infinity)
 
     var body: some View {
         readerSurface
+            .overlay { loadingOverlay }
+            .task(id: model.isJumping) {
+                // Most jumps land at once; a spinner that only flashes is worse than none.
+                showJumpSpinner = false
+                guard model.isJumping, (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
+                showJumpSpinner = true
+            }
             .ignoresSafeArea(edges: .bottom)
             .background(GeometryReader { proxy in
                 Color.clear.preference(key: SizePreferenceKey.self, value: proxy.size)
@@ -124,6 +132,20 @@ struct ReaderScreen: View {
                 return .handled
             }
             #endif
+    }
+
+    /// Opening covers the page in the theme's own colour, which also hides the white page a web
+    /// view shows before the theme applies. A slow jump only adds a spinner.
+    @ViewBuilder private var loadingOverlay: some View {
+        if model.isOpening || showJumpSpinner {
+            let theme = settings.readerSettings.theme
+            ZStack {
+                if model.isOpening { Color(hex: theme.background) }
+                ProgressView()
+                    .environment(\.colorScheme, theme.isDark ? .dark : .light)
+            }
+            .allowsHitTesting(model.isOpening)
+        }
     }
 
     private var isRTLComic: Bool {

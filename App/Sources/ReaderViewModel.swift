@@ -14,6 +14,14 @@ final class ReaderViewModel: NavigatorDelegate {
     private(set) var tocLabel: String?
     var readerError: String?
 
+    /// True until the first page is in place, or the book has failed to open.
+    private(set) var isOpening = true
+    /// True while a jump (Contents, annotation, search result) is under way.
+    private(set) var isJumping = false
+    /// The numbered pages on screen; empty for formats without them. Stored, not read through
+    /// from the navigator, so that the bookmark button follows a switch to or from two pages.
+    private var visiblePages: [Int] = []
+
     // M3 state
     private(set) var annotations: [Annotation] = []
     private(set) var currentSelection: SelectionInfo?
@@ -138,7 +146,9 @@ final class ReaderViewModel: NavigatorDelegate {
     }
 
     func navigator(didRelocate locator: Locator) {
+        isOpening = false
         lastLocator = locator
+        visiblePages = (navigator as? MultiPageVisible)?.visiblePages ?? []
         if let json = try? locator.jsonData() {
             _ = try? readingState.saveLocator(json: json, totalProgression: locator.totalProgression,
                                               bookID: bookID, formatID: formatID)
@@ -151,7 +161,11 @@ final class ReaderViewModel: NavigatorDelegate {
     func navigator(didFail message: String) {
         readerError = message
         isSearching = false   // a JS error (e.g. mid-search) must not leave the spinner stuck
+        isOpening = false
+        isJumping = false
     }
+
+    func navigator(isBusy: Bool) { isJumping = isBusy }
 
     func navigator(didChangeSelection selection: SelectionInfo?) { currentSelection = selection }
 
@@ -265,22 +279,22 @@ final class ReaderViewModel: NavigatorDelegate {
     // and both create a new bookmark at the same anchor. `annotationStore.annotations` does a
     // synchronous read through the same `DatabaseWriter` used to persist, so it is guaranteed
     // to observe a write that already returned — making the create/delete decision (and thus
-    // idempotency by `anchorKey`) DB-true instead of cache-true. Reusing this existing store method
+    // idempotency) DB-true instead of cache-true. Reusing this existing store method
     // (rather than adding a new boolean-only `bookmarkExists`) also hands back the persisted
     // annotation itself, which the delete path needs anyway.
-    private func bookmarkedAnnotation(at key: String) -> Annotation? {
+    private func storedBookmark(at locator: Locator) -> Annotation? {
         let fresh = (try? annotationStore.annotations(bookID: bookID, formatID: formatID)) ?? []
-        return fresh.compactMap(Self.annotation(from:)).first { $0.kind == .bookmark && $0.locator.anchorKey == key }
+        return bookmark(in: fresh.compactMap(Self.annotation(from:)), at: locator, visiblePages: visiblePages)
     }
 
     var isCurrentPositionBookmarked: Bool {
-        guard let key = lastLocator?.anchorKey else { return false }
-        return annotations.contains { $0.kind == .bookmark && $0.locator.anchorKey == key }
+        guard let lastLocator else { return false }
+        return bookmark(in: annotations, at: lastLocator, visiblePages: visiblePages) != nil
     }
 
     func toggleBookmarkAtCurrentPosition() {
         guard let locator = lastLocator else { return }
-        if let existing = bookmarkedAnnotation(at: locator.anchorKey) {
+        if let existing = storedBookmark(at: locator) {
             deleteAnnotation(existing)
         } else {
             do {

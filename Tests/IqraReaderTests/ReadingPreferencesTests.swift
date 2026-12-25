@@ -21,6 +21,11 @@ final class ReadingPreferencesTests: XCTestCase {
         XCTAssertEqual(ThemeChoice.system.theme(systemIsDark: false), .light)
     }
 
+    func testDarkThemes() {
+        XCTAssertEqual([ReaderTheme.light, .sepia, .grey, .dark, .black].map(\.isDark),
+                       [false, false, true, true, true])
+    }
+
     func testNothingStoredGivesDefaults() {
         let preferences = ReadingPreferences(stored: nil, legacy: nil)
         XCTAssertEqual(preferences, ReadingPreferences())

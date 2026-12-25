@@ -38,6 +38,8 @@ struct LibraryView: View {
                                 Text(book.title).font(.callout).lineLimit(2)
                                 Text(book.authors).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             }
+                            .frame(width: CoverView.size.width, alignment: .leading)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
@@ -108,25 +110,27 @@ struct LibraryView: View {
     }
 }
 
+/// The whole cover, scaled to fit its space and standing on the bottom edge like a book on a shelf.
 private struct CoverView: View {
+    static let size = CGSize(width: 140, height: 200)
     let url: URL?
     var body: some View {
         Group {
             if let url, let data = try? Data(contentsOf: url) {
                 #if os(macOS)
                 if let img = NSImage(data: data) {
-                    Image(nsImage: img).resizable().aspectRatio(contentMode: .fill)
+                    Image(nsImage: img).resizable().scaledToFit()
                 } else { placeholder }
                 #else
                 if let img = UIImage(data: data) {
-                    Image(uiImage: img).resizable().aspectRatio(contentMode: .fill)
+                    Image(uiImage: img).resizable().scaledToFit()
                 } else { placeholder }
                 #endif
             } else { placeholder }
         }
-        .frame(width: 140, height: 200)
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .shadow(radius: 2)
+        .frame(width: Self.size.width, height: Self.size.height, alignment: .bottom)
     }
     private var placeholder: some View {
         RoundedRectangle(cornerRadius: 6).fill(.quaternary)
