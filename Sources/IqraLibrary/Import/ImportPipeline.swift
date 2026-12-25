@@ -66,7 +66,7 @@ public final class ImportPipeline {
 
     @discardableResult
     public func importFile(at url: URL, resolution: IdentifierResolution = .ask,
-                           sourceBookmark: Data? = nil) throws -> ImportResult {
+                           matching: DuplicateMatching = .isbn, sourceBookmark: Data? = nil) throws -> ImportResult {
         // A resolving call (.attach/.importAsNewBook) settles a decision an earlier .ask call
         // already recorded as a "pending" import_item row for this path — reuse that row's id
         // instead of minting a new one, so the pending row reaches a terminal status instead
@@ -99,7 +99,8 @@ public final class ImportPipeline {
 
             // 5. dedupe ladder
             let hash = try sha256Hex(of: url)
-            switch try dedupe(hash: hash, identifiers: metadata.identifiers, resolution: resolution) {
+            switch try dedupe(hash: hash, identifiers: metadata.identifiers,
+                              resolution: resolution, matching: matching) {
             case let .skipExactDuplicate(formatID):
                 try upsertImportItem(id: itemID, path: url.path, status: "done", rejection: nil, bookId: nil)
                 return .skippedExactDuplicate(formatID: formatID)
@@ -170,7 +171,8 @@ public final class ImportPipeline {
     // MARK: - ladder
 
     private func dedupe(hash: String, identifiers: [BookIdentifier],
-                        resolution: IdentifierResolution) throws -> DedupeDecision {
+                        resolution: IdentifierResolution,
+                        matching: DuplicateMatching) throws -> DedupeDecision {
         try dbm.writer.read { db in
             if let row = try Row.fetchOne(db, sql: """
                 SELECT f.id, fl.present FROM format f
@@ -184,7 +186,8 @@ public final class ImportPipeline {
                     : .hydrate(formatID: formatID)
             }
             if case .ask = resolution {
-                for ident in identifiers where ident.type != "uuid" {
+                for ident in identifiers.map({ $0.normalised() })
+                where matching.identifierTypes.contains(ident.type) {
                     if let bookId = try String.fetchOne(db, sql: """
                         SELECT i.bookId FROM identifier i JOIN book b ON b.id = i.bookId
                         WHERE i.type = ? AND i.value = ? AND b.deleted = 0

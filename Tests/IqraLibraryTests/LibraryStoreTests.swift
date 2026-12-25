@@ -25,6 +25,20 @@ final class LibraryStoreTests: XCTestCase {
                              bookID: UUID(), formatID: UUID())
     }
 
+    /// Also the path a book re-adopted from an old metadata.json takes.
+    func testInsertBookStoresNormalisedIdentifiersOnce() throws {
+        let meta = ExtractedMetadata(
+            title: "T", titleSort: "T", language: nil, publisher: nil, bookDescription: nil, contributors: [],
+            identifiers: [BookIdentifier(type: "isbn", value: "0-306-40615-2"),
+                          BookIdentifier(type: "uuid", value: "9780306406157")])
+        try store.insertBook(metadata: meta, formatType: .epub, originalFileName: "t.epub", byteSize: 1,
+                             contentHash: "h", bookID: UUID(), formatID: UUID())
+        let rows = try dbm.writer.read { db in
+            try Row.fetchAll(db, sql: "SELECT type, value FROM identifier").map { "\($0["type"] as String) \($0["value"] as String)" }
+        }
+        XCTAssertEqual(rows, ["isbn 9780306406157"])
+    }
+
     func testListSortsByTitleSort() throws {
         try insert("The Zebra Book", author: "Z Author")
         try insert("Apples", author: "A Author")

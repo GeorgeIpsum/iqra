@@ -41,7 +41,13 @@ public final class LibraryStore: @unchecked Sendable {
                     arguments: [UUID().uuidString, bookID.uuidString, contributorId, c.role.rawValue, ordinal])
             }
 
-            for ident in metadata.identifiers {
+            // Normalised here as well as in the extractors: a book re-adopted from an old
+            // metadata.json brings identifiers in the form that file was written with.
+            var identifiers: [BookIdentifier] = []
+            for ident in metadata.identifiers.map({ $0.normalised() }) where !identifiers.contains(ident) {
+                identifiers.append(ident)
+            }
+            for ident in identifiers {
                 try db.execute(
                     sql: "INSERT INTO identifier (id, bookId, type, value) VALUES (?, ?, ?, ?)",
                     arguments: [UUID().uuidString, bookID.uuidString, ident.type, ident.value])

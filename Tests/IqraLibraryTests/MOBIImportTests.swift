@@ -113,6 +113,37 @@ final class MOBIImportTests: XCTestCase {
         XCTAssertEqual(sharing, 2)
     }
 
+    func testUUIDsMatchWhenChosen() throws {
+        let (first, second) = try makeEditions { $0.source = "calibre:0F8FAD5B-D9CB-469F-A165-70867728950E" }
+        guard case let .imported(bookID) = try pipeline.importFile(at: first, matching: .isbnOrUUID) else {
+            return XCTFail("expected imported")
+        }
+        XCTAssertEqual(try pipeline.importFile(at: second, matching: .isbnOrUUID),
+                       .needsUserDecision(existingBookID: bookID))
+    }
+
+    func testEPUBAndMOBISharingAnISBNAsk() throws {
+        let epub = try Fixtures.makeEPUB(title: "One", author: "A", isbn: "978-0-306-40615-7", dir: dir)
+        var fixture = MOBIFixture()
+        fixture.isbn = "0306406152"
+        guard case let .imported(bookID) = try pipeline.importFile(at: epub) else {
+            return XCTFail("expected imported")
+        }
+        XCTAssertEqual(try pipeline.importFile(at: fixture.write(to: dir)),
+                       .needsUserDecision(existingBookID: bookID))
+    }
+
+    func testOtherIdentifiersNeverMatch() throws {
+        for title in ["One", "Two"] {
+            let epub = try Fixtures.makeEPUB(
+                title: title, author: "A", isbn: nil,
+                identifiersXML: #"<dc:identifier id="uid">com.example.same</dc:identifier>"#, dir: dir)
+            guard case .imported = try pipeline.importFile(at: epub, matching: .isbnOrUUID) else {
+                return XCTFail("\(title) should import without a prompt")
+            }
+        }
+    }
+
     func testExactDuplicateMOBIIsSkipped() throws {
         let url = try MOBIFixture().write(to: dir)
         guard case let .imported(bookID) = try pipeline.importFile(at: url) else {
