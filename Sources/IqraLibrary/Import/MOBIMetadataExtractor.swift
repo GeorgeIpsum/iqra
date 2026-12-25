@@ -5,6 +5,8 @@ import IqraCore
 /// The book text is never read.
 public enum MOBIMetadataExtractor {
     static let maxCoverBytes = 20 * 1024 * 1024
+    /// A crafted file can repeat one EXTH record tens of thousands of times.
+    static let maxValuesPerEXTHType = 64
 
     public static func extract(fileURL: URL) -> ExtractionResult {
         guard let file = try? MOBIFile.open(fileURL) else { return .rejected(.corruptContainer) }
@@ -30,7 +32,7 @@ public enum MOBIMetadataExtractor {
             publisher: strings(101, in: header).first,
             bookDescription: strings(103, in: header).first,
             contributors: strings(100, in: header).map {
-                Contributor(name: $0, sortName: EPUBMetadataExtractor.makeAuthorSort($0), role: .author)
+                Contributor(name: $0, sortName: authorSort($0), role: .author)
             },
             identifiers: identifiers(in: header))
         return .extracted(metadata, coverData: cover(in: file, header: header, maxBytes: maxCoverBytes))
@@ -47,9 +49,14 @@ public enum MOBIMetadataExtractor {
 
     // MARK: - Text
 
-    /// The non-blank values of one EXTH record type, in file order.
+    /// Kindle files often store "Last, First", which already is a sort key.
+    private static func authorSort(_ name: String) -> String {
+        name.contains(",") ? name : EPUBMetadataExtractor.makeAuthorSort(name)
+    }
+
+    /// The non-blank values among the first `maxValuesPerEXTHType` records of one type, in file order.
     private static func strings(_ type: UInt32, in header: MOBIHeader) -> [String] {
-        (header.exth[type] ?? []).compactMap { bytes in
+        (header.exth[type] ?? []).prefix(maxValuesPerEXTHType).compactMap { bytes in
             if header.encoding == .utf8 { return cleaned(String(decoding: bytes, as: UTF8.self)) }
             // A few byte values are undefined in CP-1252; Latin-1 accepts them all.
             return (String(data: bytes, encoding: header.encoding)

@@ -212,6 +212,40 @@ final class MOBIMetadataExtractorTests: XCTestCase {
         wait(for: [done], timeout: 10)
     }
 
+    func testAuthorsAreCappedPerEXTHType() throws {
+        var fixture = MOBIFixture()
+        fixture.authors = (0..<5_000).map { "Author \($0)" }
+        XCTAssertEqual(try extracted(fixture).metadata.contributors.map(\.name),
+                       (0..<64).map { "Author \($0)" })
+    }
+
+    func testManyIdentifiersAreCappedAndExtractQuickly() throws {
+        var fixture = MOBIFixture()
+        fixture.rawEXTHOverride = exthBlock((0..<20_000).map {
+            (112, Data("urn:uuid:\(String(format: "00000000-0000-0000-0000-%012d", $0))".utf8))
+        })
+        let url = try fixture.write(to: dir)
+        let done = expectation(description: "extraction finishes")
+        DispatchQueue.global().async {
+            let result = MOBIMetadataExtractor.extract(fileURL: url)
+            if case let .extracted(metadata, _) = result {
+                XCTAssertEqual(metadata.identifiers.count, 64)
+                done.fulfill()
+            }
+        }
+        wait(for: [done], timeout: 10)
+    }
+
+    func testCommaFormAuthorIsItsOwnSortName() throws {
+        var fixture = MOBIFixture()
+        fixture.authors = [" Brontë, Charlotte ", "Ada Author"]
+        XCTAssertEqual(try extracted(fixture).metadata.contributors, [
+            Contributor(name: "Brontë, Charlotte", sortName: "Brontë, Charlotte", role: .author),
+            Contributor(name: "Ada Author",
+                        sortName: EPUBMetadataExtractor.makeAuthorSort("Ada Author"), role: .author),
+        ])
+    }
+
     func testRejections() throws {
         for encryption: UInt16 in [1, 2] {
             var fixture = MOBIFixture()
