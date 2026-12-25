@@ -148,17 +148,55 @@ deliberately left out; it is not built for any format.
 - Annotations made on one attached format of a book are applied to another
   format of the same book if the first goes missing.
 
-## Manual smoke test — M5 OWED (MOBI + AZW3)
+## Manual smoke test — M5 RUN 2026-12-25 (macOS, build of `e618d06`)
 
-Not yet run. Through the real macOS build, import the eight samples from
-`~/Downloads/iqra-samples`: covers and titles appear; `Sway.mobi` +
-`Sway.azw3` prompt to attach (shared ISBN); the other three books appear
-twice. Open one `.mobi` and one `.azw3`: pages turn, progress % moves,
-Appearance changes text size and theme live, Contents jumps to a chapter,
-select → highlight → note, bookmark, Find a word → tap a result, quit +
-relaunch → position, highlight, note and bookmark restored. Open `Around the
-World in 28 Languages` and page through several scripts. Open
-`famouspaintings` and confirm images render. Record results here.
+Run through the real app by computer control. **Passed:**
+
+- Import picker accepts `.mobi` and `.azw3`; all eight samples imported in
+  one go. Seven new tiles with covers, titles and authors; `Sway.azw3`
+  raised the "Same identifier" prompt and **Attach to existing book** left
+  one Sway tile holding both formats. Nothing quarantined.
+- `Alices Adventures in Wonderland.azw3` (KF8) and `.mobi` (MOBI 6), each:
+  pages turn, progress % moves, Contents lists twelve chapters and jumps,
+  select → colour bar → highlight, bookmark, quit + relaunch → position,
+  highlight and bookmark restored. The `.azw3` also had a note added and
+  the Appearance text-size stepper reflowed the page with the highlight
+  still on its text.
+- `Around the World in 28 Languages`: Contents shows Māori, Tagalog,
+  Japanese, Korean, Chinese, Vietnamese, Khmer, Tamil, Hindi and more
+  correctly; the Hindi chapter renders; position restored on reopen.
+- `famouspaintings`: images render.
+
+**Not checked:**
+
+- **Find in Book.** Typing a query works but submitting needs a real Return
+  keypress, which background control cannot send (same gap as M4). Before
+  submit the panel already reads "No Results for …", which is misleading.
+- Appearance **theme** switch (only text size was exercised).
+- No sample has a "Last, First" author, an EPUB sharing an ISBN with a
+  MOBI, or a long single-section MOBI, so those reviewer checks stay open.
+- iOS.
+
+**Findings (none block import or reading):**
+
+- **Dark theme does not override a book's own text colours.** Alice's
+  chapter subtitles are dark blue on near-black; the Hindi body text in
+  `Around the World` is dark grey on near-black and hard to read.
+- **`famouspaintings` lays out badly.** The book is built as fixed panels
+  (sidebar + content box); in the paginated reader the text is squeezed
+  into a narrow column inside a white box. Fixed-layout KF8 is not handled.
+- **Slow first paint on the bigger books.** `Around the World` showed a
+  blank page for several seconds on open and after a Contents jump, with
+  no loading indicator; the MOBI books flash a white page before the dark
+  theme applies.
+- **Wide covers overflow their library tile.** The landscape
+  `famouspaintings` cover is cropped ("OUS TINGS") and its button frame is
+  353 pt wide, overlapping its neighbours.
+- **The two Alice covers differ.** The `.azw3` shows a different (interior)
+  illustration than the `.mobi`, consistent with the known KF8 cover-scan
+  minor (EXTH 129 not read).
+- The Appearance popover opened partly above the window's top edge while
+  the app was in the background; not confirmed with the app frontmost.
 
 ## Noted for M6 (polish toward parity) — decided 2026-12-25
 
