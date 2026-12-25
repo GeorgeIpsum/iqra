@@ -69,23 +69,21 @@ final class EPUBNavigatorAnnotationTests: XCTestCase {
         return nav
     }
 
-    /// bridge.js posts "loaded" (which the Swift side awaits) before `await view.init(...)`
-    /// finishes — `view.init` is what actually renders the first section into the
-    /// renderer. So immediately after the "loaded" expectation fires,
-    /// `renderer.getContents()` can still be empty. Poll deterministically (plain
-    /// synchronous boolean-returning scripts — this WKWebView's `evaluateJavaScript`
-    /// does not auto-await a Promise-valued completion, so the poll must not itself
-    /// return one) instead of assuming the section is already rendered.
+    /// bridge.js posts "loaded" before `await view.init(...)` has rendered anything, and the
+    /// paginator hands out its view from `getContents()` before the section document has
+    /// loaded (the iframe still holds its blank initial one). The overlayer is attached only
+    /// once that load has finished, and the first relocate follows it, so wait for both. The
+    /// script must stay synchronous: this `evaluateJavaScript` does not await a Promise.
     @MainActor
     fileprivate func waitForFirstSectionRendered(_ nav: EPUBNavigator) async throws {
         for _ in 0..<150 {
-            let ready = (try? await nav.webView.evaluateJavaScript(
-                "document.querySelector('foliate-view').renderer.getContents().length > 0"
+            let drawable = (try? await nav.webView.evaluateJavaScript(
+                "document.querySelector('foliate-view').renderer.getContents()[0]?.overlayer != null"
             ) as? Bool) ?? false
-            if ready { return }
+            if drawable, nav.lastLocator != nil { return }
             try await Task.sleep(nanoseconds: 20_000_000)
         }
-        XCTFail("renderer never populated getContents() with a rendered section")
+        XCTFail("the first section never finished rendering")
     }
 
     @MainActor
