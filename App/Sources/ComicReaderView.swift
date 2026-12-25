@@ -46,8 +46,10 @@ private struct ComicPageCell: View {
             case .failed:
                 ZStack {
                     Color.black
+                    // Explicit light-on-black: the page backdrop is always black, so a
+                    // system-appearance style (.secondary) would vanish in light mode.
                     Label("Couldn't load this page", systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.white.opacity(0.7))
                 }
             }
         }
