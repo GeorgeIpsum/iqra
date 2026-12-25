@@ -84,7 +84,13 @@ import AppKit
               let page = sel.pages.first else { delegate?.navigator(didChangeSelection: nil); return }
         // rect for the popover: union of line bounds → view space
         let pageRect = sel.bounds(for: page)
-        let viewRect = pdfView.convert(pageRect, from: page)
+        var viewRect = pdfView.convert(pageRect, from: page)
+        #if os(macOS)
+        // AppKit's PDFView is bottom-origin; SelectionInfo.rect is top-origin (the app offsets
+        // the color bar from the top edge, as with the web-view path). Flip so the bar lands
+        // above the selection instead of mirrored across the view's horizontal midline.
+        if !pdfView.isFlipped { viewRect.origin.y = pdfView.bounds.height - viewRect.maxY }
+        #endif
         let textContext = TextContext(before: "", highlight: anchor.textQuote, after: "")
         let locator = Locator(spineIndex: anchor.pageIndex, cfi: nil,
                               totalProgression: Self.pageLocator(pageIndex: anchor.pageIndex,

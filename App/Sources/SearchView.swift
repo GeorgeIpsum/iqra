@@ -35,5 +35,10 @@ struct SearchView: View {
             .onSubmit(of: .search) { model.runSearch() }
             .toolbar { ToolbarItem { Button("Done") { model.clearSearch(); dismiss() } } }
         }
+        #if os(macOS)
+        // A List in a macOS sheet has no intrinsic size; without this the sheet collapses to
+        // its title and Done button and the rows are invisible.
+        .frame(minWidth: 420, minHeight: 480)
+        #endif
     }
 }

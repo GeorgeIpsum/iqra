@@ -8,9 +8,15 @@ struct LibraryView: View {
     @State private var showQuarantine = false
 
     private let columns = [GridItem(.adaptive(minimum: 140), spacing: 16)]
+    // Allowed import types for the file picker. CBZ has no registered system UTType, so it
+    // resolves to a per-extension dynamic type (`dyn.…`); a .cbz file on disk resolves to that
+    // SAME dynamic identifier, so including it here enables .cbz selection. `.zip` would NOT
+    // work — a .cbz doesn't report conformance to public.zip-archive. CBR stays out (deferred).
     private static let bookTypes: [UTType] = [
-        UTType("org.idpf.epub-container") ?? .epub, .pdf,
-    ]
+        UTType("org.idpf.epub-container") ?? .epub,
+        .pdf,
+        UTType(filenameExtension: "cbz"),
+    ].compactMap { $0 }
 
     var body: some View {
         NavigationStack {
@@ -36,7 +42,7 @@ struct LibraryView: View {
                 } else {
                     ContentUnavailableView("Can't open this book",
                         systemImage: "book.closed",
-                        description: Text("No readable EPUB is available on this device."))
+                        description: Text("No readable format is available on this device."))
                 }
             }
             .searchable(text: $model.searchText, prompt: "Title, author, description")

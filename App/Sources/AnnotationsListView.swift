@@ -34,6 +34,11 @@ struct AnnotationsListView: View {
             .navigationTitle("Annotations")
             .toolbar { ToolbarItem { Button("Done") { dismiss() } } }
         }
+        #if os(macOS)
+        // A List in a macOS sheet has no intrinsic size; without this the sheet collapses to
+        // its title and Done button and the rows are invisible.
+        .frame(minWidth: 420, minHeight: 480)
+        #endif
     }
 
     @ViewBuilder private func row(_ a: Annotation) -> some View {
