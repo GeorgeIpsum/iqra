@@ -206,19 +206,20 @@ const openMOBI = async () => {
     return book
 }
 
-// Tells the app a jump is under way. Only the newest jump ends the busy state: one that is
-// overtaken while its section loads may never settle.
-let newestJump = 0
+// Tells the app the page is on its way to a new place: the opening one, or a jump. Relocates
+// sent meanwhile can be for places passed on the way. Only the newest move ends the busy state:
+// one that is overtaken while its section loads may never settle.
+let newestMove = 0
 let isBusy = false
 const setBusy = busy => {
     if (busy !== isBusy) post({ type: 'busy', busy })
     isBusy = busy
 }
-const jump = async target => {
-    const id = ++newestJump
+const move = async start => {
+    const id = ++newestMove
     setBusy(true)
-    try { await view.goTo(target) }
-    finally { if (id === newestJump) setBusy(false) }
+    try { await start() }
+    finally { if (id === newestMove) setBusy(false) }
 }
 
 window.iqra = {
@@ -235,12 +236,12 @@ window.iqra = {
                     : Object.values(book.metadata?.title ?? {})[0] ?? null,
                 toc: flattenTOC(book.toc),
             })
-            await view.init({ lastLocation: config.lastCFI ?? undefined, showTextStart: true })
+            await move(() => view.init({ lastLocation: config.lastCFI ?? undefined, showTextStart: true }))
         } catch (err) {
             post({ type: 'error', message: String(err?.message ?? err) })
         }
     },
-    goTo: target => { jump(target) },
+    goTo: target => { move(() => view.goTo(target)) },
     next: () => view.next(),
     prev: () => view.prev(),
     setAppearance: s => applySettings(s),

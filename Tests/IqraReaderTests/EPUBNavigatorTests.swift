@@ -138,16 +138,38 @@ final class EPUBNavigatorTests: XCTestCase {
 
     /// Opens a two-chapter book and waits for its first page.
     @MainActor
-    private func openTwoChapters() async throws -> (EPUBNavigator, DelegateRecorder) {
+    private func openTwoChapters(at locator: Locator? = nil) async throws -> (EPUBNavigator, DelegateRecorder) {
         let url = try makeFixtureEPUB(title: "Jumps", paragraphs: 60, dir: dir)
-        let nav = EPUBNavigator(bookID: UUID(), bookFileURL: url, initialLocator: nil, settings: .default)
+        let nav = EPUBNavigator(bookID: UUID(), bookFileURL: url, initialLocator: locator, settings: .default)
         nav.webView.frame = CGRect(x: 0, y: 0, width: 400, height: 600)
         let recorder = DelegateRecorder()
         nav.delegate = recorder
         nav.start()
-        try await waitUntil("the first page") { !recorder.locators.isEmpty }
-        XCTAssertEqual(recorder.busy, [], "opening is not a jump")
+        try await waitUntil("the opening to end") { recorder.busy.last == false }
+        XCTAssertEqual(recorder.busy, [true, false])
+        recorder.busy = []
         return (nav, recorder)
+    }
+
+    /// While a book opens, foliate first reports the start of the saved chapter. The app covers
+    /// the page until the reader stops being busy, so by then the saved place must be showing.
+    @MainActor
+    func testOpeningIsBusyUntilTheSavedPlaceShows() async throws {
+        let (nav, first) = try await openTwoChapters()
+        nav.goTo(fraction: 0.8)
+        try await waitUntil("the jump to end") { first.busy.last == false }
+        let saved = try XCTUnwrap(first.locators.last)
+        XCTAssertEqual(saved.spineIndex, 1)
+        XCTAssertNotNil(saved.cfi)
+
+        // The text on show is right as soon as the reader is idle. The percentage can still be
+        // provisional then: it follows once the chapter's page count has settled.
+        let (reader, reopened) = try await openTwoChapters(at: saved)
+        XCTAssertEqual(reopened.locators.last?.cfi, saved.cfi)
+        try await waitUntil("the percentage to settle") {
+            abs((reopened.locators.last?.totalProgression ?? 0) - 0.8) < 0.05
+        }
+        withExtendedLifetime(reader) {}
     }
 
     private struct TimedOut: Error, CustomStringConvertible { let description: String }
@@ -230,14 +252,12 @@ final class EPUBNavigatorTests: XCTestCase {
         nav.start()
         await fulfillment(of: [loaded], timeout: 30)
 
-        // jump deep into the book, capture the CFI there
-        let jumped = expectation(description: "jumped")
-        jumped.assertForOverFulfill = false
-        recorder.onRelocate = {
-            if (recorder.locators.last?.totalProgression ?? 0) > 0.5 { jumped.fulfill() }
-        }
+        // Jump deep into the book and capture the CFI there. Places reported before the reader
+        // stops being busy are only passed on the way, so they are not worth keeping.
         nav.goTo(fraction: 0.8)
-        await fulfillment(of: [jumped], timeout: 30)
+        try await waitUntil("the jump to end") {
+            recorder.busy.last == false && (recorder.locators.last?.totalProgression ?? 0) > 0.5
+        }
         let deepLocator = try XCTUnwrap(recorder.locators.last)
         let deepCFI = try XCTUnwrap(deepLocator.cfi)
 
@@ -247,16 +267,12 @@ final class EPUBNavigatorTests: XCTestCase {
         nav2.webView.frame = CGRect(x: 0, y: 0, width: 800, height: 600)
         let recorder2 = DelegateRecorder()
         nav2.delegate = recorder2
-        let restored = expectation(description: "restored")
-        restored.assertForOverFulfill = false
-        recorder2.onRelocate = {
-            if (recorder2.locators.last?.totalProgression ?? 0) > 0.5 { restored.fulfill() }
-        }
         nav2.start()
-        await fulfillment(of: [restored], timeout: 30)
-        let restoredLocator = try XCTUnwrap(recorder2.locators.last)
-        XCTAssertEqual(restoredLocator.totalProgression, deepLocator.totalProgression, accuracy: 0.05)
-        XCTAssertNotNil(deepCFI) // the anchor that made the restore precise
+        try await waitUntil("the book to reopen") { recorder2.busy.last == false }
+        XCTAssertEqual(recorder2.locators.last?.cfi, deepCFI)
+        try await waitUntil("the percentage to settle") {
+            abs((recorder2.locators.last?.totalProgression ?? 0) - 0.8) < 0.05
+        }
     }
 
     /// Pins the CFI-precedence fix in the "ready" handler: `lastLocator?.cfi ??

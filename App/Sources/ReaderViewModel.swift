@@ -146,8 +146,8 @@ final class ReaderViewModel: NavigatorDelegate {
     }
 
     func navigator(didRelocate locator: Locator) {
-        isOpening = false
         lastLocator = locator
+        if !isJumping { isOpening = false }
         visiblePages = (navigator as? MultiPageVisible)?.visiblePages ?? []
         if let json = try? locator.jsonData() {
             _ = try? readingState.saveLocator(json: json, totalProgression: locator.totalProgression,
@@ -165,7 +165,10 @@ final class ReaderViewModel: NavigatorDelegate {
         isJumping = false
     }
 
-    func navigator(isBusy: Bool) { isJumping = isBusy }
+    func navigator(isBusy: Bool) {
+        isJumping = isBusy
+        if !isBusy, lastLocator != nil { isOpening = false }
+    }
 
     func navigator(didChangeSelection selection: SelectionInfo?) { currentSelection = selection }
 
