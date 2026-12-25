@@ -46,9 +46,10 @@ import Foundation
     func navigator(didTapAnnotation id: UUID)
     func navigator(didFindSearchHit hit: SearchHit)
     func navigatorDidFinishSearch()
-    /// The page is on its way to another place (`true`), or has arrived (`false`). Sent for
-    /// jumps and, once the book has loaded, for the move to the opening place. Navigators that
-    /// move at once never send it: for them the first relocate means the book is open.
+    /// The page is on its way to another place (`true`), or has arrived (`false`). Sent for the
+    /// opening of the book and for jumps, by navigators that take time over them. Only the place
+    /// arrived at is sent to `navigator(didRelocate:)`, just before `false`; so for every
+    /// navigator the first relocate means the book is open.
     func navigator(isBusy: Bool)
 }
 

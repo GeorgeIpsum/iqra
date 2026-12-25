@@ -85,6 +85,12 @@ final class LibraryViewModel {
         return model
     }
 
+    /// Call when the reader leaves the screen. A book that failed to open is forgotten, so that
+    /// opening it again tries again instead of showing an empty page with no message.
+    func readerClosed() {
+        if activeReader?.model.isStranded == true { activeReader = nil }
+    }
+
     func importFiles(_ urls: [URL]) async {
         guard let pipeline, let store else {
             lastError = "The library isn't ready yet. Please try again in a moment."

@@ -50,6 +50,7 @@ struct LibraryView: View {
             .navigationDestination(for: UUID.self) { bookID in
                 if let reader = model.readerModel(for: bookID) {
                     ReaderScreen(model: reader, settings: settings)
+                        .onDisappear { model.readerClosed() }
                 } else {
                     ContentUnavailableView("Can't open this book",
                         systemImage: "book.closed",

@@ -16,7 +16,10 @@ final class ReaderViewModel: NavigatorDelegate {
 
     /// True until the first page is in place, or the book has failed to open.
     private(set) var isOpening = true
-    /// True while a jump (Contents, annotation, search result) is under way.
+    /// The reader failed on its way to a page and has not shown one since. Such a model is not
+    /// worth keeping: opening the book again should try again.
+    private(set) var isStranded = false
+    /// True while the page is on its way somewhere: opening the book, or a jump.
     private(set) var isJumping = false
     /// The numbered pages on screen; empty for formats without them. Stored, not read through
     /// from the navigator, so that the bookmark button follows a switch to or from two pages.
@@ -147,7 +150,8 @@ final class ReaderViewModel: NavigatorDelegate {
 
     func navigator(didRelocate locator: Locator) {
         lastLocator = locator
-        if !isJumping { isOpening = false }
+        isOpening = false
+        isStranded = false
         visiblePages = (navigator as? MultiPageVisible)?.visiblePages ?? []
         if let json = try? locator.jsonData() {
             _ = try? readingState.saveLocator(json: json, totalProgression: locator.totalProgression,
@@ -161,14 +165,12 @@ final class ReaderViewModel: NavigatorDelegate {
     func navigator(didFail message: String) {
         readerError = message
         isSearching = false   // a JS error (e.g. mid-search) must not leave the spinner stuck
+        isStranded = isOpening || isJumping
         isOpening = false
         isJumping = false
     }
 
-    func navigator(isBusy: Bool) {
-        isJumping = isBusy
-        if !isBusy, lastLocator != nil { isOpening = false }
-    }
+    func navigator(isBusy: Bool) { isJumping = isBusy }
 
     func navigator(didChangeSelection selection: SelectionInfo?) { currentSelection = selection }
 

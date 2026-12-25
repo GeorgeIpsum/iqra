@@ -21,6 +21,18 @@ public final class EPUBNavigator: NSObject, Navigator, AppearanceConfigurable, T
     private let initialLocator: Locator?
     private let format: ReflowableFormat
 
+    /// The page is opening the book or jumping. Places it reports meanwhile can be ones passed on
+    /// the way, so only the last is passed on, once it is idle.
+    private var isBusy = false
+    private var placeWhileBusy: Locator?
+    /// What the page was given when it started, to tell whether that has changed since.
+    private var settingsAtStart: ReaderSettings?
+    /// Web process deaths since the page last arrived somewhere.
+    private var crashes = 0
+    private static let maxCrashes = 3
+    /// The page has died and its replacement is not ready: anything still said is out of date.
+    private var pageIsGone = false
+
     public init(bookID: UUID, bookFileURL: URL, initialLocator: Locator?,
                 settings: ReaderSettings, format: ReflowableFormat = .epub) {
         self.bookID = bookID
@@ -124,11 +136,28 @@ public final class EPUBNavigator: NSObject, Navigator, AppearanceConfigurable, T
         return String(array.dropFirst().dropLast()) // "…" JSON-escaped
     }
 
+    private func arrive(at locator: Locator) {
+        crashes = 0
+        lastLocator = locator
+        delegate?.navigator(didRelocate: locator)
+    }
+
+    private func setBusy(_ busy: Bool) {
+        guard busy != isBusy else { return }
+        isBusy = busy
+        if !busy, let place = placeWhileBusy { arrive(at: place) }
+        placeWhileBusy = nil
+        delegate?.navigator(isBusy: busy)
+    }
+
     fileprivate func handle(message body: Any) {
         guard let dict = body as? [String: Any], let type = dict["type"] as? String else { return }
+        if type == "ready" { pageIsGone = false }
+        guard !pageIsGone else { return }
         switch type {
         case "ready":
             var config: [String: Any] = ["format": format.rawValue]
+            settingsAtStart = settings
             if let data = try? JSONEncoder().encode(settings),
                let obj = try? JSONSerialization.jsonObject(with: data) {
                 config["settings"] = obj
@@ -147,6 +176,8 @@ public final class EPUBNavigator: NSObject, Navigator, AppearanceConfigurable, T
             let title = dict["title"] as? String
             let toc = (try? JSONSerialization.data(withJSONObject: dict["toc"] ?? []))
                 .flatMap { try? JSONDecoder().decode([TOCItem].self, from: $0) } ?? []
+            // The page ignores settings until the book is loaded.
+            if settings != settingsAtStart { apply(settings: settings) }
             delegate?.navigatorDidLoad(title: title, toc: toc)
         case "relocate":
             // Defense in depth: the renderer (bridge.js) already guards against non-finite
@@ -160,10 +191,9 @@ public final class EPUBNavigator: NSObject, Navigator, AppearanceConfigurable, T
                 progressionInChapter: dict["progressionInChapter"] as? Double,
                 totalProgression: totalProgression.isFinite ? totalProgression : 0,
                 tocLabel: dict["tocLabel"] as? String)
-            lastLocator = locator
-            delegate?.navigator(didRelocate: locator)
+            if isBusy { placeWhileBusy = locator } else { arrive(at: locator) }
         case "busy":
-            delegate?.navigator(isBusy: dict["busy"] as? Bool ?? false)
+            setBusy(dict["busy"] as? Bool ?? false)
         case "error":
             delegate?.navigator(didFail: dict["message"] as? String ?? "unknown reader error")
         case "selected":
@@ -214,7 +244,15 @@ extension EPUBNavigator: WKNavigationDelegate {
     public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         // Spec recovery contract: rebuild from the last committed state. The page reloads,
         // posts "ready", and the ready handler re-sends settings + lastLocator's CFI.
-        delegate?.navigator(isBusy: false)   // a jump the lost page was making will never end
+        pageIsGone = true
+        placeWhileBusy = nil   // the lost page never arrived there
+        crashes += 1
+        guard crashes < Self.maxCrashes else {
+            delegate?.navigator(didFail: "This book keeps crashing the reader, so it can't be shown.")
+            setBusy(false)
+            return
+        }
+        setBusy(true)   // until the new page is back at the last place
         webView.load(URLRequest(url: BookScheme.pageURL(bookID: bookID)))
     }
 }
