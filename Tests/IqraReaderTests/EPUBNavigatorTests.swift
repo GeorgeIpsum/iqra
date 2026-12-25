@@ -129,10 +129,61 @@ private final class DelegateRecorder: NavigatorDelegate {
         locators.append(locator); onRelocate?()
     }
     func navigator(didFail message: String) { errors.append(message) }
+    var busy: [Bool] = []
+    func navigator(isBusy: Bool) { busy.append(isBusy) }
 }
 
 final class EPUBNavigatorTests: XCTestCase {
     var dir: URL!
+
+    /// Opens a two-chapter book and waits for its first page.
+    @MainActor
+    private func openTwoChapters() async throws -> (EPUBNavigator, DelegateRecorder) {
+        let url = try makeFixtureEPUB(title: "Jumps", paragraphs: 60, dir: dir)
+        let nav = EPUBNavigator(bookID: UUID(), bookFileURL: url, initialLocator: nil, settings: .default)
+        nav.webView.frame = CGRect(x: 0, y: 0, width: 400, height: 600)
+        let recorder = DelegateRecorder()
+        nav.delegate = recorder
+        nav.start()
+        try await waitUntil("the first page") { !recorder.locators.isEmpty }
+        XCTAssertEqual(recorder.busy, [], "opening is not a jump")
+        return (nav, recorder)
+    }
+
+    private struct TimedOut: Error, CustomStringConvertible { let description: String }
+
+    @MainActor
+    private func waitUntil(_ what: String, _ condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(15)
+        while !condition() {
+            guard Date() < deadline else { throw TimedOut(description: "timed out waiting for \(what)") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    @MainActor
+    func testJumpReportsBusyThenIdle() async throws {
+        let (nav, recorder) = try await openTwoChapters()
+        nav.goTo(cfi: "OEBPS/ch2.xhtml")
+        try await waitUntil("the jump to end") { recorder.busy.last == false }
+        XCTAssertEqual(recorder.busy, [true, false])
+        XCTAssertEqual(recorder.locators.last?.spineIndex, 1)
+    }
+
+    /// The reader taps two chapters in quick succession, then one the book doesn't have.
+    @MainActor
+    func testOverlappingAndBadJumpsEndIdle() async throws {
+        let (nav, recorder) = try await openTwoChapters()
+        // One script, so that each jump really starts before the last has ended.
+        _ = try await nav.webView.evaluateJavaScript("""
+            for (const target of ['OEBPS/ch2.xhtml', 'OEBPS/ch1.xhtml', 'OEBPS/ch2.xhtml']) iqra.goTo(target); true
+            """)
+        try await waitUntil("overlapping jumps to end") { recorder.busy.last == false }
+        nav.goTo(cfi: "no-such-file.xhtml")
+        try await waitUntil("the bad jump to end") { recorder.busy.count >= 4 && recorder.busy.last == false }
+        try await Task.sleep(for: .milliseconds(300))   // an overtaken jump must not speak up late
+        XCTAssertEqual(recorder.busy, [true, false, true, false])
+    }
 
     override func setUpWithError() throws {
         dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

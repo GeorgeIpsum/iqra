@@ -162,6 +162,8 @@ public final class EPUBNavigator: NSObject, Navigator, AppearanceConfigurable, T
                 tocLabel: dict["tocLabel"] as? String)
             lastLocator = locator
             delegate?.navigator(didRelocate: locator)
+        case "busy":
+            delegate?.navigator(isBusy: dict["busy"] as? Bool ?? false)
         case "error":
             delegate?.navigator(didFail: dict["message"] as? String ?? "unknown reader error")
         case "selected":
@@ -212,6 +214,7 @@ extension EPUBNavigator: WKNavigationDelegate {
     public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         // Spec recovery contract: rebuild from the last committed state. The page reloads,
         // posts "ready", and the ready handler re-sends settings + lastLocator's CFI.
+        delegate?.navigator(isBusy: false)   // a jump the lost page was making will never end
         webView.load(URLRequest(url: BookScheme.pageURL(bookID: bookID)))
     }
 }

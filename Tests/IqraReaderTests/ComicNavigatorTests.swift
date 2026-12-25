@@ -62,6 +62,25 @@ final class ComicNavigatorTests: XCTestCase {
         XCTAssertEqual(rec2.locators.first?.spineIndex, 0)
     }
 
+    /// Otherwise the reader would wait forever for a first page.
+    @MainActor
+    func testComicWithoutPagesFails() async throws {
+        let url = dir.appendingPathComponent("empty.cbz")
+        let archive = try Archive(url: url, accessMode: .create, pathEncoding: nil)
+        try archive.addEntry(with: "readme.txt", type: .file, uncompressedSize: Int64(2),
+                             provider: { _, _ in Data("hi".utf8) })
+        let nav = ComicNavigator(bookID: UUID(), comicFileURL: url,
+                                 cacheDir: dir.appendingPathComponent("cache"), initialLocator: nil)
+        let recorder = FailureRecorder()
+        nav.delegate = recorder
+        let failed = expectation(description: "failed")
+        recorder.onFail = { failed.fulfill() }
+        nav.start()
+        await fulfillment(of: [failed], timeout: 10)
+        XCTAssertEqual(recorder.errors, ["This comic has no pages."])
+        XCTAssertEqual(recorder.relocates, 0)
+    }
+
     @MainActor
     func testPageChangeEmitsRelocate() async throws {
         let cbz = try makeCBZ(pages: 4)
@@ -112,4 +131,14 @@ final class ComicRecorder: NavigatorDelegate {
     func navigatorDidLoad(title: String?, toc: [TOCItem]) { titles.append(title); onLoad?() }
     func navigator(didRelocate locator: Locator) { locators.append(locator) }
     func navigator(didFail message: String) { XCTFail(message) }
+}
+
+@MainActor
+private final class FailureRecorder: NavigatorDelegate {
+    var errors: [String] = []
+    var relocates = 0
+    var onFail: (() -> Void)?
+    func navigatorDidLoad(title: String?, toc: [TOCItem]) {}
+    func navigator(didRelocate locator: Locator) { relocates += 1 }
+    func navigator(didFail message: String) { errors.append(message); onFail?() }
 }

@@ -46,6 +46,9 @@ import Foundation
     func navigator(didTapAnnotation id: UUID)
     func navigator(didFindSearchHit hit: SearchHit)
     func navigatorDidFinishSearch()
+    /// A jump has started (`true`) or the last one has ended (`false`). Opening the book is not
+    /// a jump: it ends with the first relocate or a failure.
+    func navigator(isBusy: Bool)
 }
 
 public extension NavigatorDelegate {
@@ -53,6 +56,7 @@ public extension NavigatorDelegate {
     func navigator(didTapAnnotation id: UUID) {}
     func navigator(didFindSearchHit hit: SearchHit) {}
     func navigatorDidFinishSearch() {}
+    func navigator(isBusy: Bool) {}
 }
 
 public struct TOCItem: Codable, Equatable, Sendable {

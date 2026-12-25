@@ -206,6 +206,21 @@ const openMOBI = async () => {
     return book
 }
 
+// Tells the app a jump is under way. Only the newest jump ends the busy state: one that is
+// overtaken while its section loads may never settle.
+let newestJump = 0
+let isBusy = false
+const setBusy = busy => {
+    if (busy !== isBusy) post({ type: 'busy', busy })
+    isBusy = busy
+}
+const jump = async target => {
+    const id = ++newestJump
+    setBusy(true)
+    try { await view.goTo(target) }
+    finally { if (id === newestJump) setBusy(false) }
+}
+
 window.iqra = {
     async start(config) {
         try {
@@ -225,7 +240,7 @@ window.iqra = {
             post({ type: 'error', message: String(err?.message ?? err) })
         }
     },
-    goTo: target => view.goTo(target),
+    goTo: target => { jump(target) },
     next: () => view.next(),
     prev: () => view.prev(),
     setAppearance: s => applySettings(s),

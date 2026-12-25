@@ -37,6 +37,10 @@ import Observation
             delegate?.navigator(didFail: "Couldn't open comic: \(error)")
             return
         }
+        guard !manifest.pages.isEmpty else {
+            delegate?.navigator(didFail: "This comic has no pages.")
+            return
+        }
         readingDirection = manifest.readingDirection
         pages = manifest.pages.map { PageRef(index: $0.index, url: dir.appendingPathComponent($0.fileName)) }
         // No title: the navigator is handed the managed copy ("<formatID>.cbz"), whose file name
