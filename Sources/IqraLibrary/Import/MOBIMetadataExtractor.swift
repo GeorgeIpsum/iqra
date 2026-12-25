@@ -83,6 +83,8 @@ public enum MOBIMetadataExtractor {
 
     // MARK: - Identifiers
 
+    private static let maxISBNTextBytes = 64
+
     /// Only ISBNs and UUIDs; anything else (a bare ASIN, free text) is dropped.
     private static func identifiers(in header: MOBIHeader) -> [BookIdentifier] {
         var found: [BookIdentifier] = []
@@ -111,10 +113,14 @@ public enum MOBIMetadataExtractor {
 
     /// The ISBN-10 or ISBN-13 without spaces and hyphens; nil when the checksum fails.
     private static func normalisedISBN(_ value: String) -> String? {
+        // Far more than a spaced-out ISBN needs; EXTH values can be nearly the whole file.
+        guard value.utf8.count <= maxISBNTextBytes else { return nil }
         let isbn = value.filter { $0 != " " && $0 != "-" }.uppercased()
+        let length = isbn.count
+        guard length == 10 || length == 13 else { return nil }
         var digits: [Int] = []
         for (index, character) in isbn.enumerated() {
-            if isbn.count == 10, index == 9, character == "X" {
+            if length == 10, index == 9, character == "X" {
                 digits.append(10)
             } else if character.isASCII, let digit = character.wholeNumberValue {
                 digits.append(digit)
@@ -123,14 +129,10 @@ public enum MOBIMetadataExtractor {
             }
         }
         let weighted = digits.enumerated()
-        switch digits.count {
-        case 10:
+        if length == 10 {
             return weighted.reduce(0) { $0 + (10 - $1.offset) * $1.element } % 11 == 0 ? isbn : nil
-        case 13:
-            return weighted.reduce(0) { $0 + ($1.offset % 2 == 0 ? 1 : 3) * $1.element } % 10 == 0 ? isbn : nil
-        default:
-            return nil
         }
+        return weighted.reduce(0) { $0 + ($1.offset % 2 == 0 ? 1 : 3) * $1.element } % 10 == 0 ? isbn : nil
     }
 
     // MARK: - Cover

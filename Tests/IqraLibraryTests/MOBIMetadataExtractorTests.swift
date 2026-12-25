@@ -178,12 +178,38 @@ final class MOBIMetadataExtractorTests: XCTestCase {
         var kf8 = MOBIFixture()
         kf8.version = 8
         kf8.fullName = "KF8 Half"
-        kf8.authors = ["Kay Eff"]
-        let fixture = try combined(MOBIFixture(), kf8: kf8, image: Fixtures.tinyJPEG())
+        kf8.chapters = [.init(title: "Long", bodyHTML: String(repeating: "x", count: 5000))]
+        kf8.rawEXTHOverride = exthBlock([(100, Data("Kay Eff".utf8)), (201, Data([0, 0, 0, 2]))])
+        var primary = MOBIFixture()
+        primary.extraImages = [Fixtures.largeJPEG()] // record 4: two past the MOBI 6 first image
+        let fixture = try combined(primary, kf8: kf8, image: Fixtures.tinyJPEG())
+        let file = try MOBIFile.open(fixture.write(to: dir))
+        XCTAssertNotEqual(file.kf8?.firstImageIndex, file.primary.firstImageIndex)
+
         let (metadata, cover) = try extracted(fixture)
         XCTAssertEqual(metadata.title, "KF8 Half")
         XCTAssertEqual(metadata.contributors.map(\.name), ["Kay Eff"])
-        XCTAssertEqual(cover, Fixtures.tinyJPEG())
+        XCTAssertEqual(cover, Fixtures.largeJPEG())
+    }
+
+    func testThumbnailOffsetBeatsTheScan() throws {
+        var fixture = MOBIFixture()
+        fixture.cover = Fixtures.tinyJPEG()       // first image: what a scan would find
+        fixture.thumbnail = Fixtures.largeJPEG()
+        fixture.rawEXTHOverride = exthBlock([(202, Data([0, 0, 0, 1]))])
+        XCTAssertEqual(try extracted(fixture).cover, Fixtures.largeJPEG())
+    }
+
+    func testHugeISBNTextIsRejectedQuickly() throws {
+        var fixture = MOBIFixture()
+        fixture.isbn = String(repeating: "7", count: 2_000_000)
+        let url = try fixture.write(to: dir)
+        let done = expectation(description: "extraction finishes")
+        DispatchQueue.global().async {
+            let result = MOBIMetadataExtractor.extract(fileURL: url)
+            if case let .extracted(metadata, _) = result, metadata.identifiers.isEmpty { done.fulfill() }
+        }
+        wait(for: [done], timeout: 10)
     }
 
     func testRejections() throws {

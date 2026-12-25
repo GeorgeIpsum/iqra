@@ -32,6 +32,7 @@ public struct MOBIFixture {
     public var cover: Data? = nil                 // appended as an image record
     public var coverViaEXTH201 = true             // false → cover record exists but no EXTH 201
     public var thumbnail: Data? = nil             // second image record, EXTH 202
+    public var extraImages: [Data] = []           // further image records, no EXTH entry
     public var chapters: [Chapter] = [
         .init(title: "One", bodyHTML: "<p>first needle here</p>"),
         .init(title: "Two", bodyHTML: "<p>second needle there, and a needle again</p>"),
@@ -57,7 +58,7 @@ public struct MOBIFixture {
         let textRecords = stride(from: 0, to: text.count, by: Self.textRecordSize).map {
             text.subdata(in: $0..<min($0 + Self.textRecordSize, text.count))
         }
-        let images = [cover, thumbnail].compactMap { $0 }
+        let images = [cover, thumbnail].compactMap { $0 } + extraImages
         let header = record0(textLength: text.count, textRecordCount: textRecords.count)
         return palmDB(records: [header] + textRecords + images)
     }
