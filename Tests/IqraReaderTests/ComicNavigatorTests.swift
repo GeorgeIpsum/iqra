@@ -76,13 +76,40 @@ final class ComicNavigatorTests: XCTestCase {
         XCTAssertEqual(rec.locators.last?.spineIndex, 2)
         XCTAssertEqual(rec.locators.last?.totalProgression ?? 0, 2.0/3.0, accuracy: 0.001)
     }
+
+    @MainActor
+    func testReextractsWhenAPageFileWasEvicted() async throws {
+        let cbz = try makeCBZ(pages: 5)
+        let cache = dir.appendingPathComponent("evicted")
+        try ComicExtractor.extractCBZ(cbzURL: cbz, into: cache)
+        try FileManager.default.removeItem(at: cache.appendingPathComponent("0002.jpg"))
+        let nav = ComicNavigator(bookID: UUID(), comicFileURL: cbz, cacheDir: cache, initialLocator: nil)
+        let rec = ComicRecorder(); nav.delegate = rec
+        let loaded = expectation(description: "loaded"); rec.onLoad = { loaded.fulfill() }
+        nav.start(); await fulfillment(of: [loaded], timeout: 10)
+        XCTAssertEqual(nav.pages.count, 5)
+        for p in nav.pages { XCTAssertTrue(FileManager.default.fileExists(atPath: p.url.path), p.url.lastPathComponent) }
+    }
+
+    @MainActor
+    func testDoesNotReportManagedFileNameAsTitle() async throws {
+        // The app hands the navigator the managed copy "<formatID>.cbz"; its file name is not a title.
+        let cbz = try makeCBZ(pages: 2)
+        let nav = ComicNavigator(bookID: UUID(), comicFileURL: cbz,
+                                 cacheDir: dir.appendingPathComponent("t"), initialLocator: nil)
+        let rec = ComicRecorder(); nav.delegate = rec
+        let loaded = expectation(description: "loaded"); rec.onLoad = { loaded.fulfill() }
+        nav.start(); await fulfillment(of: [loaded], timeout: 10)
+        XCTAssertEqual(rec.titles, [nil])
+    }
 }
 
 @MainActor
 final class ComicRecorder: NavigatorDelegate {
     var locators: [Locator] = []
     var onLoad: (() -> Void)?
-    func navigatorDidLoad(title: String?, toc: [TOCItem]) { onLoad?() }
+    var titles: [String?] = []
+    func navigatorDidLoad(title: String?, toc: [TOCItem]) { titles.append(title); onLoad?() }
     func navigator(didRelocate locator: Locator) { locators.append(locator) }
     func navigator(didFail message: String) { XCTFail(message) }
 }

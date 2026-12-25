@@ -196,14 +196,23 @@ window.iqra = {
             for await (const r of searchIter) {
                 if (r === 'done') break
                 else if (r.subitems) for (const it of r.subitems)
-                    post({ type: 'searchHit', cfi: it.cfi, excerpt: it.excerpt, label: r.label })
-                else if (r.cfi) post({ type: 'searchHit', cfi: r.cfi, excerpt: r.excerpt, label: null })
+                    post({ type: 'searchHit', cfi: it.cfi, excerpt: it.excerpt, label: r.label, spineIndex: spineIndexOf(it.cfi) })
+                else if (r.cfi) post({ type: 'searchHit', cfi: r.cfi, excerpt: r.excerpt, label: null, spineIndex: spineIndexOf(r.cfi) })
                 else if (r.progress != null) post({ type: 'searchProgress', progress: r.progress })
             }
         } catch (e) { post({ type: 'error', message: 'search: ' + (e?.message ?? e) }) }
         finally { post({ type: 'searchDone' }) }   // always clear the spinner: success, error, or cancellation
     },
     clearSearch() { searchIter?.return?.(); searchIter = null; view.clearSearch() },
+}
+
+// foliate's whole-book search yields { label, subitems } per section without the section's
+// spine index, so recover it from the hit's CFI. null if it can't be resolved.
+function spineIndexOf(cfi) {
+    try {
+        const index = view.resolveCFI(cfi)?.index
+        return Number.isInteger(index) && index >= 0 ? index : null
+    } catch { return null }
 }
 
 post({ type: 'ready' })

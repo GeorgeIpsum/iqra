@@ -160,6 +160,9 @@ import AppKit
     }
 
     deinit {
+        // Hygiene only: today the search Task captures self strongly, so deinit can't run while
+        // it is alive and this never cancels anything. It matters if search goes weak/async.
+        searchTask?.cancel()
         if let o = pageObserver { NotificationCenter.default.removeObserver(o) }
         if let o = selectionObserver { NotificationCenter.default.removeObserver(o) }
     }

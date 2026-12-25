@@ -59,6 +59,8 @@ final class EPUBNavigatorSearchTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(rec.hits.count, 3, "3 occurrences of 'needle' across two sections")
         XCTAssertTrue(rec.hits.allSatisfy { $0.cfi.hasPrefix("epubcfi(") })
         XCTAssertTrue(rec.hits.contains { $0.excerptMatch.lowercased().contains("needle") })
+        // Each hit's locator carries the spine index of the section it was found in.
+        XCTAssertEqual(Set(rec.hits.map { $0.locator.spineIndex }), [0, 1])
 
         // Navigate to the last hit (in chapter two) and confirm a relocate follows.
         let moved = expectation(description: "moved"); moved.assertForOverFulfill = false

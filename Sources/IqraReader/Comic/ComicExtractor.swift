@@ -38,19 +38,67 @@ public enum ComicExtractor {
             try data.write(to: dest)
             pages.append(.init(index: i, fileName: fileName))
         }
-        let manifest = ComicManifest(pageCount: pages.count, pages: pages, readingDirection: "ltr")
+        var direction = "ltr"
+        if let info = archive.first(where: { isComicInfo($0.path) && $0.type == .file }) {
+            var xml = Data()
+            _ = try? archive.extract(info) { xml.append($0) }
+            direction = readingDirection(comicInfoXML: xml)
+        }
+        let manifest = ComicManifest(pageCount: pages.count, pages: pages, readingDirection: direction)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(manifest).write(to: cacheDir.appendingPathComponent("manifest.json"), options: .atomic)
         return manifest
     }
 
-    /// Loads a previously-written manifest from `cacheDir`, or nil if absent/unreadable
-    /// (e.g. the cache was evicted) — callers re-extract in that case.
+    /// Loads a previously-written manifest from `cacheDir`, or nil if the cache can't be
+    /// trusted as complete — callers re-extract in that case. Nil when the manifest is absent
+    /// or unreadable, was written by an older schema version, disagrees with itself about the
+    /// page count, or names any page file that is no longer on disk (the OS may evict
+    /// individual cache files without touching manifest.json).
     public static func loadManifest(from cacheDir: URL) -> ComicManifest? {
-        guard let data = try? Data(contentsOf: cacheDir.appendingPathComponent("manifest.json")) else {
+        guard let data = try? Data(contentsOf: cacheDir.appendingPathComponent("manifest.json")),
+              let manifest = try? JSONDecoder().decode(ComicManifest.self, from: data),
+              manifest.schemaVersion == ComicManifest.currentSchemaVersion,
+              manifest.pages.count == manifest.pageCount else { return nil }
+        let fm = FileManager.default
+        for page in manifest.pages
+        where !fm.fileExists(atPath: cacheDir.appendingPathComponent(page.fileName).path) {
             return nil
         }
-        return try? JSONDecoder().decode(ComicManifest.self, from: data)
+        return manifest
+    }
+
+    /// True for a `ComicInfo.xml` entry at any depth (case-insensitive), excluding macOS zip cruft.
+    static func isComicInfo(_ path: String) -> Bool {
+        !path.hasPrefix("__MACOSX/")
+            && (path as NSString).lastPathComponent.caseInsensitiveCompare("ComicInfo.xml") == .orderedSame
+    }
+
+    /// Reading direction from ComicRack metadata: only `<Manga>YesAndRightToLeft</Manga>` means
+    /// right-to-left. Anything else — `Yes`, `No`, `Unknown`, no element, malformed XML — is "ltr".
+    /// (IqraReader can't import IqraLibrary's ComicInfo parser, so this is a deliberate small twin.)
+    static func readingDirection(comicInfoXML data: Data) -> String {
+        let delegate = MangaFieldParser()
+        let parser = XMLParser(data: data)
+        parser.delegate = delegate
+        parser.parse()   // a parse failure still leaves whatever <Manga> closed before the error
+        let value = delegate.manga?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return value.caseInsensitiveCompare("YesAndRightToLeft") == .orderedSame ? "rtl" : "ltr"
+    }
+}
+
+private final class MangaFieldParser: NSObject, XMLParserDelegate {
+    var manga: String?
+    private var buffer: String?
+
+    func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
+                qualifiedName: String?, attributes: [String: String] = [:]) {
+        if name == "Manga" { buffer = "" }
+    }
+    func parser(_ parser: XMLParser, foundCharacters string: String) { buffer? += string }
+    func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?,
+                qualifiedName: String?) {
+        if name == "Manga", let b = buffer { manga = b; buffer = nil }
     }
 }

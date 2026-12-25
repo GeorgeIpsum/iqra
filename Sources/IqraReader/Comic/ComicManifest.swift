@@ -11,11 +11,19 @@ public struct ComicManifest: Codable, Equatable, Sendable {
             self.fileName = fileName
         }
     }
+    /// Bump when extraction output changes meaning, so caches written by an older build are
+    /// re-extracted instead of trusted. v2: `readingDirection` is parsed from ComicInfo.xml
+    /// (v1 caches, which have no `schemaVersion` key at all, always said "ltr").
+    public static let currentSchemaVersion = 2
+
+    public var schemaVersion: Int
     public var pageCount: Int
     public var pages: [Page]
     public var readingDirection: String   // "ltr" | "rtl"
 
-    public init(pageCount: Int, pages: [Page], readingDirection: String) {
+    public init(pageCount: Int, pages: [Page], readingDirection: String,
+                schemaVersion: Int = ComicManifest.currentSchemaVersion) {
+        self.schemaVersion = schemaVersion
         self.pageCount = pageCount
         self.pages = pages
         self.readingDirection = readingDirection

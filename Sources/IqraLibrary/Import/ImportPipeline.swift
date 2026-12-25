@@ -51,6 +51,18 @@ public final class ImportPipeline {
         self.store = store; self.dbm = dbm; self.paths = paths; self.caches = caches
     }
 
+    /// Routes a sniffed format to its metadata extractor. Formats with no extractor yet
+    /// (CBR, MOBI) are rejected as unsupported — the sniff guard in `importFile` filters them
+    /// first today, but widening that guard must degrade to quarantine, not a crash.
+    static func extractMetadata(fileURL: URL, formatType: FormatType) -> ExtractionResult {
+        switch formatType {
+        case .epub: return EPUBMetadataExtractor.extract(fileURL: fileURL)
+        case .pdf: return PDFMetadataExtractor.extract(fileURL: fileURL)
+        case .cbz: return ComicMetadataExtractor.extract(fileURL: fileURL, formatType: formatType)
+        case .cbr, .mobi: return .rejected(.unsupportedFormat)
+        }
+    }
+
     @discardableResult
     public func importFile(at url: URL, resolution: IdentifierResolution = .ask,
                            sourceBookmark: Data? = nil) throws -> ImportResult {
@@ -73,15 +85,12 @@ public final class ImportPipeline {
             }
 
             // 2–4. classify + extract metadata + cover (native, local-only)
-            let extraction: ExtractionResult
-            switch formatType {
-            case .epub: extraction = EPUBMetadataExtractor.extract(fileURL: url)
-            case .pdf: extraction = PDFMetadataExtractor.extract(fileURL: url)
-            case .cbz: extraction = ComicMetadataExtractor.extract(fileURL: url, formatType: formatType)
-            case .cbr, .mobi: fatalError("unreachable: sniff only recognizes epub/pdf/cbz here")
-            }
-            guard case let .extracted(metadata, coverData) = extraction else {
-                guard case let .rejected(reason) = extraction else { fatalError("unreachable") }
+            let metadata: ExtractedMetadata
+            let coverData: Data?
+            switch Self.extractMetadata(fileURL: url, formatType: formatType) {
+            case let .extracted(m, cover):
+                metadata = m; coverData = cover
+            case let .rejected(reason):
                 try upsertImportItem(id: itemID, path: url.path, status: "quarantined",
                                      rejection: reason, bookId: nil)
                 return .quarantined(reason)

@@ -106,9 +106,21 @@ struct ReaderScreen: View {
                 Button("OK") { model.readerError = nil }
             } message: { Text(model.readerError ?? "") }
             #if os(macOS)
-            .onKeyPress(.leftArrow) { model.navigator.prev(); return .handled }
-            .onKeyPress(.rightArrow) { model.navigator.next(); return .handled }
+            // Arrow keys are spatial: in a right-to-left comic (manga) the next page is to the
+            // left. The toolbar's Previous/Next stay semantic.
+            .onKeyPress(.leftArrow) {
+                if isRTLComic { model.navigator.next() } else { model.navigator.prev() }
+                return .handled
+            }
+            .onKeyPress(.rightArrow) {
+                if isRTLComic { model.navigator.prev() } else { model.navigator.next() }
+                return .handled
+            }
             #endif
+    }
+
+    private var isRTLComic: Bool {
+        (model.navigator as? ComicNavigator)?.readingDirection == "rtl"
     }
 
     @ViewBuilder private var readerSurface: some View {

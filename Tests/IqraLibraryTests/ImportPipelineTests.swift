@@ -72,6 +72,15 @@ final class ImportPipelineTests: XCTestCase {
         XCTAssertEqual(try pipeline.importFile(at: junk), .quarantined(.unsupportedFormat))
     }
 
+    func testFormatRoutingRejectsFormatsWithoutAnExtractor() {
+        // Defence in depth behind the sniff guard: a recognized format with no metadata
+        // extractor must quarantine, never crash the import path.
+        for type in [FormatType.cbr, .mobi] {
+            XCTAssertEqual(ImportPipeline.extractMetadata(fileURL: dir.appendingPathComponent("x"), formatType: type),
+                           .rejected(.unsupportedFormat), "\(type)")
+        }
+    }
+
     func testExactDuplicateIsSkipped() throws {
         let epub = try Fixtures.makeEPUB(title: "Dup", author: "A", isbn: nil, dir: dir)
         guard case let .imported(bookID) = try pipeline.importFile(at: epub) else { return XCTFail() }

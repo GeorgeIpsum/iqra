@@ -3,10 +3,10 @@ import Foundation
 import PDFKit
 #if os(macOS)
 import AppKit
-public typealias PlatformColor = NSColor
+typealias PlatformColor = NSColor
 #else
 import UIKit
-public typealias PlatformColor = UIColor
+typealias PlatformColor = UIColor
 #endif
 
 /// Pure conversions between PDFKit selections/annotations and our stored anchor
@@ -28,11 +28,18 @@ public enum PDFAnnotationMapping {
         return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 
+    /// Per-line page-space bounds → quads, dropping degenerate rects. A line that isn't on the
+    /// anchor page (cross-page selection) reports empty bounds for it; stored as a quad it would
+    /// become an invisible zero-area highlight.
+    static func quads(fromLineBounds rects: [CGRect]) -> [[Double]] {
+        rects.filter { !$0.isNull && !$0.isEmpty }.map(quad(from:))
+    }
+
     public static func anchor(from selection: PDFSelection, in document: PDFDocument)
         -> (pageIndex: Int, quads: [[Double]], textQuote: String)? {
         let lines = selection.selectionsByLine()
         guard let page = (lines.first ?? selection).pages.first else { return nil }
-        let quads = lines.map { quad(from: $0.bounds(for: page)) }.filter { $0.count == 8 }
+        let quads = quads(fromLineBounds: lines.map { $0.bounds(for: page) })
         guard !quads.isEmpty else { return nil }
         return (document.index(for: page), quads, selection.string ?? "")
     }
