@@ -27,6 +27,11 @@ import Foundation
     func removeAnnotation(_ annotation: Annotation)
 }
 
+/// More than one numbered page can be on screen at once. Each entry is a `Locator.spineIndex`.
+@MainActor public protocol MultiPageVisible: AnyObject {
+    var visiblePages: [Int] { get }
+}
+
 /// Full-text search within the open document; hits via `NavigatorDelegate`.
 @MainActor public protocol Searchable: AnyObject {
     func search(query: String)
