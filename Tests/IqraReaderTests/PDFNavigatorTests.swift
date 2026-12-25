@@ -17,8 +17,8 @@ final class PDFNavigatorTests: XCTestCase {
         // first page = 0, last = 1
         XCTAssertEqual(PDFNavigator.pageLocator(pageIndex: 0, pageCount: 11, tocLabel: nil).totalProgression, 0)
         XCTAssertEqual(PDFNavigator.pageLocator(pageIndex: 10, pageCount: 11, tocLabel: nil).totalProgression, 1)
-        // single-page book doesn't divide by zero
-        XCTAssertEqual(PDFNavigator.pageLocator(pageIndex: 0, pageCount: 1, tocLabel: nil).totalProgression, 0)
+        // the only page of a book is also its last
+        XCTAssertEqual(PDFNavigator.pageLocator(pageIndex: 0, pageCount: 1, tocLabel: nil).totalProgression, 1)
     }
 
     func testTOCEmptyForOutlinelessPDF() throws {

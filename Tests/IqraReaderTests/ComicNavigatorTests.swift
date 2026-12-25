@@ -62,6 +62,17 @@ final class ComicNavigatorTests: XCTestCase {
         XCTAssertEqual(rec2.locators.first?.spineIndex, 0)
     }
 
+    @MainActor
+    func testOnlyPageIsAlsoTheLast() async throws {
+        let nav = ComicNavigator(bookID: UUID(), comicFileURL: try makeCBZ(pages: 1),
+                                 cacheDir: dir.appendingPathComponent("cache"), initialLocator: nil)
+        let rec = ComicRecorder(); nav.delegate = rec
+        let loaded = expectation(description: "loaded"); rec.onLoad = { loaded.fulfill() }
+        nav.start()
+        await fulfillment(of: [loaded], timeout: 10)
+        XCTAssertEqual(rec.locators.last?.totalProgression, 1)
+    }
+
     /// Otherwise the reader would wait forever for a first page.
     @MainActor
     func testComicWithoutPagesFails() async throws {

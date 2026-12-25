@@ -209,9 +209,9 @@ import AppKit
     }
 
     public nonisolated static func pageLocator(pageIndex: Int, pageCount: Int, tocLabel: String?) -> Locator {
-        let denom = Double(max(1, pageCount - 1))
-        return Locator(spineIndex: pageIndex, cfi: nil,
-                       totalProgression: Double(pageIndex) / denom, tocLabel: tocLabel)
+        // The only page of a one-page book is also its last.
+        let progression = pageCount > 1 ? Double(pageIndex) / Double(pageCount - 1) : 1
+        return Locator(spineIndex: pageIndex, cfi: nil, totalProgression: progression, tocLabel: tocLabel)
     }
 
     /// Flatten the PDF outline into our TOCItem tree. `href` carries the destination page index
