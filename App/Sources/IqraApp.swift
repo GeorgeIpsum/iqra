@@ -22,7 +22,9 @@ struct IqraApp: App {
     }
 }
 
-private struct RootView: View {
+/// Not private: macOS remembers the window's place under this type's name, and a private type's
+/// name holds an address that can differ from build to build.
+struct RootView: View {
     let settings: AppSettings
     let model: LibraryViewModel
     @Environment(\.colorScheme) private var colorScheme

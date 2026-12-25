@@ -11,7 +11,7 @@ struct LibraryView: View {
     @State private var showSettings = false
     #endif
 
-    private let columns = [GridItem(.adaptive(minimum: 140), spacing: 16)]
+    private let columns = [GridItem(.adaptive(minimum: 140), spacing: 16, alignment: .top)]
     // Allowed import types for the file picker. CBZ has no registered system UTType, so it
     // resolves to a per-extension dynamic type (`dyn.…`); a .cbz file on disk resolves to that
     // SAME dynamic identifier, so including it here enables .cbz selection. `.zip` would NOT
