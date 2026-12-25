@@ -108,8 +108,10 @@ deliberately left out; it is not built for any format.
   bridge no longer walks EXTH itself: it checks the first header, lets
   foliate open the file, then checks the encryption field of the header
   foliate actually used (`testDRMFlaggedKF8HalfBehindShortBoundaryFailsWithError`,
-  a 2-byte EXTH 121). **Import (`MOBIFile`) still has the old blind spot:**
-  such a crafted combined file imports and is then refused on open.
+  a 2-byte EXTH 121). **Import — done (branch `mobi-import-drm`):**
+  `MOBIFile` now reads the EXTH 121 boundary the way foliate does (4 bytes
+  u32, 2 bytes u16, otherwise the first byte), so such a file is
+  quarantined at import (`testKF8HeaderBehindShortBoundaryIsClassified`).
 - **Header-record copies in `MOBIFile` have no size cap** beyond file size.
 - **Identifier de-duplication in `MOBIMetadataExtractor` is quadratic** in the
   number of distinct identifiers.

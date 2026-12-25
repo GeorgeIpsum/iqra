@@ -283,6 +283,19 @@ final class MOBIMetadataExtractorTests: XCTestCase {
         XCTAssertEqual(try result(combined(MOBIFixture(), kf8: headerless)), .rejected(.unsupportedFormat))
     }
 
+    /// foliate reads a 2-byte EXTH 121 payload as a u16 and any other length as its
+    /// first byte, then opens the KF8 half it points at. Import must classify that half.
+    func testKF8HeaderBehindShortBoundaryIsClassified() throws {
+        var encrypted = MOBIFixture()
+        encrypted.version = 8
+        encrypted.encryption = 2
+        for boundary in [Data([0, 2]), Data([2]), Data([2, 0, 0])] {
+            var fixture = try combined(MOBIFixture(), kf8: encrypted)
+            fixture.rawEXTHOverride = exthBlock([(121, boundary)])
+            XCTAssertEqual(try result(fixture), .rejected(.drmProtected), "\(Array(boundary))")
+        }
+    }
+
     func testRealSamplesExtract() throws {
         try SampleCorpus.skipUnlessPresent()
         let files = SampleCorpus.files(withExtension: "mobi") + SampleCorpus.files(withExtension: "azw3")

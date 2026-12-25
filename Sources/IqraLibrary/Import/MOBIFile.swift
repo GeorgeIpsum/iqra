@@ -62,11 +62,22 @@ struct MOBIFile {
 
         if primary.version < 8,
            let value = primary.exth[Self.exthBoundary]?.last,
-           let boundary = value.uint32(at: 0), boundary != .max,
+           let boundary = Self.boundary(value), boundary != .max,
            let record = Self.record(Int(boundary), in: data, offsets: offsets) {
             kf8 = Self.header(in: record)
         } else {
             kf8 = nil
+        }
+    }
+
+    /// The KF8 boundary as the reader (foliate `getUint`) reads it, so import
+    /// classifies the header the reader will open: 4 bytes are a u32, 2 bytes a
+    /// u16, any other length its first byte.
+    private static func boundary(_ value: Data) -> UInt32? {
+        switch value.count {
+        case 4: value.uint32(at: 0)
+        case 2: value.uint16(at: 0).map(UInt32.init)
+        default: value.first.map(UInt32.init)
         }
     }
 
