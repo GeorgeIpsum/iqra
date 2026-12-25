@@ -104,10 +104,19 @@ deliberately left out; it is not built for any format.
   real DRM-protected files.
 - **Quarantine reasons show raw enum names** in the UI.
 - **A KF8 with no EXTH is quarantined** as unsupported.
-- **Reader DRM guard is lenient on malformed headers** (`bridge.js`): a
-  malformed EXTH 121 (non-4-byte payload) or a short EXTH record reads as
-  "not encrypted", so a deliberately crafted file could bypass this
-  second-layer check. The import check is separate.
+- **First post-merge ticket — the DRM guard shares import's blind spots:**
+  the reader's guard (`bridge.js`) and import (`MOBIFile`) differ from foliate
+  in the same ways. foliate reads EXTH 121 as a u32 only when the payload is
+  exactly 4 bytes (u16 for 2 bytes, the first byte otherwise) and does not
+  stop at an EXTH record shorter than 8 bytes. Both of ours stop at such a
+  record, and on a non-4-byte payload they either find no boundary (shorter
+  than 4) or read its first 4 bytes (longer), so they can miss the KF8 half
+  foliate picks. A deliberately crafted combined file could therefore pass
+  both, and foliate would open an encrypted KF8 half (scrambled text in the
+  sandboxed frame; crafted files only).
+  Proposed fix: after `MOBI.open` returns, check
+  `book.mobi.headers.palmdoc.encryption` (the header foliate actually used)
+  and drop the hand-rolled EXTH walk.
 - **Bridge EXTH walk is bounded by file size,** not by record 0.
 - **Header-record copies in `MOBIFile` have no size cap** beyond file size.
 - **Identifier de-duplication in `MOBIMetadataExtractor` is quadratic** in the
@@ -117,6 +126,27 @@ deliberately left out; it is not built for any format.
 - **Alice `.azw3` sample cover** is a much smaller image than its `.mobi`
   twin — check visually.
 - A pre-existing flaky EPUB annotation test was fixed (test-only) during M5.
+- Record 0 is copied about 3 times during header parsing (bounded by file size).
+- HTML entity decoding covers six named entities plus numeric, narrower than
+  foliate's.
+- With repeated EXTH 503/101/103/201 the library takes the first value and
+  foliate the last; an unknown text encoding is CP-1252 in the library and
+  UTF-8 in foliate.
+- CP-1252 decoding is duplicated between `MOBIFile` and the extractor, and
+  falls back to Latin-1 for the whole string.
+- A MOBI 6 file with the EXTH flag set but no `EXTH` magic imports and then
+  fails to open in the reader.
+- The KF8 cover scan fallback can pick the wrong image (EXTH 129 is the proper
+  pointer).
+- An unreadable file is quarantined as `corruptContainer`.
+- Corpus tests assume the owner's exact sample folder.
+- `settledLocator` in the MOBI reader tests has no deadline.
+- Pagination of a long single-section MOBI is untested.
+- Done: EXTH values are capped at 64 per type.
+- Pre-existing, not M5: the reader reloads unconditionally when the web content
+  process terminates, so a file that kills it would loop.
+- Annotations made on one attached format of a book are applied to another
+  format of the same book if the first goes missing.
 
 ## Manual smoke test — M5 OWED (MOBI + AZW3)
 
@@ -143,6 +173,14 @@ World in 28 Languages` and page through several scripts. Open
   author" option is a larger slice (normalisation, false positives) and is
   optional. The setting affects future imports only; merging books already
   imported as duplicates is a separate, bigger feature.
+- **ISBN values are stored differently per format.** The EPUB extractor stores
+  the raw `dc:identifier` text; the MOBI extractor stores digits only
+  (hyphens and spaces stripped, upper-cased). Dedupe compares exactly, so an
+  EPUB with a hyphenated ISBN and a MOBI of the same book import as two books
+  without a prompt; ISBN-10 and ISBN-13 of one book never match either. Fixing
+  it means sharing one normaliser across extractors plus a one-off
+  normalisation of existing `identifier` rows. Not done in M5 because M5 must
+  not change EPUB import output.
 
 ## Before first user-visible release (pre-release schema edits are free)
 
@@ -219,7 +257,7 @@ windowed pager. These remain open:
   are already format-agnostic, so this is a clean later add, not a
   redesign.
 - ~~**MOBI:** still open, targeted for M5.~~
-  **DONE (M5)** — see "M5 (branch m5-mobi)" below.
+  **DONE (M5)** — see "M5 (branch m5-mobi)" above.
 - **PDF dark-mode page inversion:** deferred — dark mode currently only
   swaps the reader chrome background, not the rendered page content (no
   per-pixel inversion/recoloring of the PDF page itself).
