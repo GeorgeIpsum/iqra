@@ -30,20 +30,33 @@ struct ComicReaderView: View {
 /// Decodes its page lazily (downsampled, off-main) and releases on disappear — so only the
 /// visible ±1 pages are ever held decoded, regardless of comic length.
 private struct ComicPageCell: View {
+    /// `.failed` is distinct from `.loading` so a corrupt or missing page says so instead of
+    /// sitting on the same black as a page that is still decoding.
+    private enum Phase { case loading, loaded(CGImage), failed }
+
     let url: URL
-    @State private var image: CGImage?
+    @State private var phase: Phase = .loading
     var body: some View {
         Group {
-            if let cg = image {
+            switch phase {
+            case .loading:
+                Color.black
+            case let .loaded(cg):
                 Image(decorative: cg, scale: 1, orientation: .up).resizable().scaledToFit()
-            } else { Color.black }
+            case .failed:
+                ZStack {
+                    Color.black
+                    Label("Couldn't load this page", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
         .task(id: url) {
             let decoded = await Task.detached { Self.downsample(url, maxPixel: 2048) }.value
             guard !Task.isCancelled else { return }
-            image = decoded
+            phase = decoded.map(Phase.loaded) ?? .failed
         }
-        .onDisappear { image = nil }
+        .onDisappear { phase = .loading }
     }
     nonisolated static func downsample(_ url: URL, maxPixel: Int) -> CGImage? {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
