@@ -27,11 +27,12 @@ final class ReaderViewModel: NavigatorDelegate {
     /// meaningful for a query that was actually searched, not for text still being typed.
     private(set) var searchedQuery: String?
 
-    var settings: ReaderSettings {
-        didSet {
-            (navigator as? AppearanceConfigurable)?.apply(settings: settings)
-            ReaderSettingsStore.save(settings)
-        }
+    private(set) var settings: ReaderSettings
+
+    func apply(_ settings: ReaderSettings) {
+        guard settings != self.settings else { return }
+        self.settings = settings
+        (navigator as? AppearanceConfigurable)?.apply(settings: settings)
     }
 
     // Capability flags for the UI (so ReaderScreen shows/hides chrome per navigator kind).
@@ -57,7 +58,8 @@ final class ReaderViewModel: NavigatorDelegate {
     private nonisolated(unsafe) var observationTask: Task<Void, Never>?
 
     init?(bookID: UUID, store: LibraryStore, readingState: ReadingStateStore,
-          annotationStore: AnnotationStore, paths: LibraryPaths, caches: LibraryPaths.Caches) {
+          annotationStore: AnnotationStore, paths: LibraryPaths, caches: LibraryPaths.Caches,
+          settings: ReaderSettings) {
         guard let format = try? store.openableFormat(bookID: bookID),
               let formatUUID = UUID(uuidString: format.id),
               let type = FormatType(rawValue: format.formatType) else { return nil }
@@ -66,14 +68,14 @@ final class ReaderViewModel: NavigatorDelegate {
         self.catalogueTitle = (try? store.fetchBook(bookID))?.title
         self.readingState = readingState
         self.annotationStore = annotationStore
-        self.settings = ReaderSettingsStore.load()
+        self.settings = settings
 
         let initial = (try? readingState.locatorJSON(bookID: bookID, formatID: formatUUID))
             .flatMap { try? Locator.from(jsonData: $0) }
         guard let navigator = NavigatorFactory.make(
             formatType: type, bookID: bookID, formatID: formatUUID,
             formatURL: paths.formatFile(bookID: bookID, formatID: formatUUID, type: type),
-            initialLocator: initial, settings: ReaderSettingsStore.load(), caches: caches) else { return nil }
+            initialLocator: initial, settings: settings, caches: caches) else { return nil }
         self.navigator = navigator
         navigator.delegate = self
         try? store.markOpened(bookID: bookID)

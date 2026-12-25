@@ -13,6 +13,7 @@ final class LibraryViewModel {
     var sort: BookSort = .titleSort { didSet { Task { await restartObservation() } } }
     var lastError: String?
     var pendingIdentifierMatches: [(sourceURL: URL, existingBookID: UUID)] = []
+    private let settings: AppSettings
 
     private var importErrors: [String] = []
     private var store: LibraryStore!
@@ -24,6 +25,8 @@ final class LibraryViewModel {
     /// The one active reader, cached so `readerModel(for:)` is idempotent under repeated
     /// SwiftUI body re-evaluation (see `readerModel(for:)`).
     private var activeReader: (bookID: UUID, model: ReaderViewModel)?
+
+    init(settings: AppSettings) { self.settings = settings }
 
     func start() async {
         do {
@@ -76,7 +79,8 @@ final class LibraryViewModel {
         if let activeReader, activeReader.bookID == bookID { return activeReader.model }
         guard let store, let readingState, let annotationStore, let paths, let caches else { return nil }
         guard let model = ReaderViewModel(bookID: bookID, store: store, readingState: readingState,
-                                          annotationStore: annotationStore, paths: paths, caches: caches) else { return nil }
+                                          annotationStore: annotationStore, paths: paths, caches: caches,
+                                          settings: settings.readerSettings) else { return nil }
         activeReader = (bookID, model)
         return model
     }
@@ -86,6 +90,7 @@ final class LibraryViewModel {
             lastError = "The library isn't ready yet. Please try again in a moment."
             return
         }
+        let matching = settings.duplicateMatching
         // Import work is CPU+IO heavy (copy, hash, unzip): run the batch off the MainActor.
         // The closure returns its results instead of mutating captured vars — mutating a
         // captured `var` from inside a `@Sendable` closure trips strict-concurrency capture
@@ -104,7 +109,7 @@ final class LibraryViewModel {
                     let bookmark = try? url.bookmarkData()
                     #endif
                     do {
-                        let result = try pipeline.importFile(at: url, sourceBookmark: bookmark)
+                        let result = try pipeline.importFile(at: url, matching: matching, sourceBookmark: bookmark)
                         if case let .needsUserDecision(existingBookID) = result {
                             conflicts.append((url, existingBookID))
                         }
@@ -149,6 +154,17 @@ final class LibraryViewModel {
             importErrors.append("\(error)")
             lastError = importErrors.joined(separator: "\n")
         }
+        if let store { quarantined = (try? store.recoveryItems()) ?? quarantined }
+    }
+
+    /// Names both sides of the first queued identifier match.
+    var pendingMatchMessage: String {
+        guard let pending = pendingIdentifierMatches.first else { return "" }
+        let file = pending.sourceURL.lastPathComponent
+        guard let title = (try? store?.fetchBook(pending.existingBookID))?.title else {
+            return "“\(file)” looks like another copy of a book that is already in your library."
+        }
+        return "“\(file)” looks like another copy of “\(title)”, which is already in your library."
     }
 
     /// Discards the first queued identifier-match prompt without importing it (user tapped Cancel).

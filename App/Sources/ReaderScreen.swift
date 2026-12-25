@@ -16,6 +16,7 @@ private struct SizePreferenceKey: PreferenceKey {
 
 struct ReaderScreen: View {
     @State var model: ReaderViewModel
+    let settings: AppSettings
     @Environment(\.dismiss) private var dismiss
     @State private var showAppearance = false
     @State private var showTOC = false
@@ -56,7 +57,13 @@ struct ReaderScreen: View {
                     Button("Annotations", systemImage: "list.bullet.rectangle") { showAnnotations = true }
                 }
             }
-            .popover(isPresented: $showAppearance) { AppearanceControls(model: model) }
+            .popover(isPresented: $showAppearance) {
+                Form { ReadingControls(settings: settings, rows: model.navigator is PDFNavigator ? .pdf : .reflowable) }
+                    .padding()
+                    .frame(minWidth: 280)
+            }
+            // `initial`: a reader kept from an earlier visit may have missed a change.
+            .onChange(of: settings.readerSettings, initial: true) { _, new in model.apply(new) }
             .sheet(isPresented: $showTOC) { TOCList(items: model.toc, model: model) }
             .overlay(alignment: .topLeading) {
                 if let sel = model.currentSelection {
@@ -133,58 +140,6 @@ struct ReaderScreen: View {
         } else {
             ContentUnavailableView("Unsupported", systemImage: "book.closed")
         }
-    }
-}
-
-private struct AppearanceControls: View {
-    @Bindable var model: ReaderViewModel
-
-    // ReaderTheme is Equatable but not Hashable (it's a plain struct in IqraReader), and
-    // SwiftUI's Picker/.tag require Hashable selection values. Bridge through a local,
-    // Hashable-friendly enum rather than adding a retroactive conformance in app code.
-    private enum ThemeChoice: Hashable {
-        case light, sepia, dark
-        var theme: ReaderTheme {
-            switch self {
-            case .light: .light
-            case .sepia: .sepia
-            case .dark: .dark
-            }
-        }
-        init(_ theme: ReaderTheme) {
-            switch theme {
-            case .light: self = .light
-            case .sepia: self = .sepia
-            default: self = .dark
-            }
-        }
-    }
-
-    private var themeChoice: Binding<ThemeChoice> {
-        Binding(get: { ThemeChoice(model.settings.theme) },
-                set: { model.settings.theme = $0.theme })
-    }
-
-    var body: some View {
-        Form {
-            Picker("Theme", selection: themeChoice) {
-                Text("Light").tag(ThemeChoice.light)
-                Text("Sepia").tag(ThemeChoice.sepia)
-                Text("Dark").tag(ThemeChoice.dark)
-            }
-            Stepper("Text size: \(model.settings.fontSizePercent)%",
-                    value: $model.settings.fontSizePercent, in: 70...200, step: 10)
-            Stepper(value: $model.settings.lineHeight, in: 1.0...2.2, step: 0.1) {
-                Text("Line height: \(String(format: "%.1f", model.settings.lineHeight))")
-            }
-            Toggle("Justify text", isOn: $model.settings.justify)
-            Picker("Layout", selection: $model.settings.flow) {
-                Text("Pages").tag(ReaderSettings.Flow.paginated)
-                Text("Scroll").tag(ReaderSettings.Flow.scrolled)
-            }
-        }
-        .padding()
-        .frame(minWidth: 280)
     }
 }
 
