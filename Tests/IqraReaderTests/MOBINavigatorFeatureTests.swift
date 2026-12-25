@@ -118,6 +118,24 @@ final class MOBINavigatorFeatureTests: XCTestCase {
         XCTAssertEqual(recorder.errors, [])
     }
 
+    /// The library decodes the same header titles to these strings
+    /// (`MOBIMetadataExtractorTests.testEntitiesDecodedAndCP1252`).
+    @MainActor
+    func testCP1252EntityTitleMatchesLibraryDecoding() async throws {
+        let cases = [("Pride &amp; Prejudice", "Pride & Prejudice"),
+                     ("Les Misérables", "Les Misérables")]
+        for (stored, shown) in cases {
+            var fixture = MOBIFixture()
+            fixture.encoding = 1252
+            fixture.fullName = stored
+            let recorder = MOBIRecorder()
+            let nav = makeNavigator(try fixture.write(to: dir), recorder)
+            nav.start()
+            try await waitUntil("the load", recorder) { recorder.loaded != nil }
+            XCTAssertEqual(recorder.loaded?.title, shown)
+        }
+    }
+
     @MainActor
     func testEveryRealSampleOpensAndRelocates() async throws {
         try SampleCorpus.skipUnlessPresent()

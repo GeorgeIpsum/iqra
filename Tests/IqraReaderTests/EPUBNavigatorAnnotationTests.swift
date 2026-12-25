@@ -76,7 +76,8 @@ final class EPUBNavigatorAnnotationTests: XCTestCase {
     /// script must stay synchronous: this `evaluateJavaScript` does not await a Promise.
     @MainActor
     fileprivate func waitForFirstSectionRendered(_ nav: EPUBNavigator) async throws {
-        for _ in 0..<150 {
+        let deadline = Date().addingTimeInterval(30)
+        while Date() < deadline {
             let drawable = (try? await nav.webView.evaluateJavaScript(
                 "document.querySelector('foliate-view').renderer.getContents()[0]?.overlayer != null"
             ) as? Bool) ?? false
