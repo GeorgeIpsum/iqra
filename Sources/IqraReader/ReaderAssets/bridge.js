@@ -142,24 +142,76 @@ const applySettings = s => {
     view.renderer.setStyles?.(getCSS(s))
 }
 
+const openEPUB = async () => {
+    const res = await fetch('/book.epub')
+    if (!res.ok) throw new Error(`book fetch failed: ${res.status}`)
+    const blob = await res.blob()
+    configure({ useWebWorkers: false })
+    const reader = new ZipReader(new BlobReader(blob))
+    const entries = await reader.getEntries()
+    const map = new Map(entries.map(e => [e.filename, e]))
+    const load = f => (name, ...args) =>
+        map.has(name) ? map.get(name).getData(new f(...args)) : null
+    return await new EPUB({
+        loadText: load(TextWriter),
+        loadBlob: name => map.has(name) ? map.get(name).getData(new BlobWriter()) : null,
+        getSize: name => map.get(name)?.uncompressedSize ?? 0,
+        sha1,
+    }).init()
+}
+
+const readUint = async (blob, offset, size) => {
+    const data = new DataView(await blob.slice(offset, offset + size).arrayBuffer())
+    return size === 2 ? data.getUint16(0) : data.getUint32(0)
+}
+
+// foliate's parser ignores the encryption field and would render scrambled text. Import
+// already refuses such files; this covers one that reaches the reader anyway.
+const isEncryptedMOBI = async blob => {
+    const recordCount = await readUint(blob, 76, 2)
+    const recordOffset = index => readUint(blob, 78 + index * 8, 4)
+    const isEncrypted = async start => await readUint(blob, start + 12, 2) !== 0
+
+    const start = await recordOffset(0)
+    if (await isEncrypted(start)) return true
+
+    // A combined file has a second header, for its KF8 half, at the record EXTH 121 names.
+    const version = await readUint(blob, start + 36, 4)
+    const hasEXTH = await readUint(blob, start + 128, 4) & 0x40
+    if (version >= 8 || !hasEXTH) return false
+    const exth = start + 16 + await readUint(blob, start + 20, 4)
+    const count = await readUint(blob, exth + 8, 4)
+    let boundary = null
+    for (let i = 0, offset = exth + 12; i < count && offset + 8 <= blob.size; i++) {
+        const type = await readUint(blob, offset, 4)
+        const length = await readUint(blob, offset + 4, 4)
+        if (length < 8) break
+        if (type === 121 && length >= 12) boundary = await readUint(blob, offset + 8, 4)
+        offset += length
+    }
+    if (boundary == null || boundary >= recordCount) return false
+    const kf8 = await recordOffset(boundary)
+    // Without a MOBI header there, foliate falls back to the MOBI 6 half.
+    const magic = await blob.slice(kf8 + 16, kf8 + 20).text()
+    return magic === 'MOBI' && await isEncrypted(kf8)
+}
+
+// The parser is imported here so that opening an EPUB does not load it.
+const openMOBI = async () => {
+    const res = await fetch('/book')
+    if (!res.ok) throw new Error(`book fetch failed: ${res.status}`)
+    const blob = await res.blob()
+    const { isMOBI, MOBI } = await import('./vendor/foliate-js/mobi.js')
+    if (!(await isMOBI(blob))) throw new Error('not a MOBI file')
+    if (await isEncryptedMOBI(blob)) throw new Error('This book is DRM-protected and can\'t be opened.')
+    const { unzlibSync } = await import('./vendor/foliate-js/vendor/fflate.js')
+    return await new MOBI({ unzlib: unzlibSync }).open(blob)
+}
+
 window.iqra = {
     async start(config) {
         try {
-            const res = await fetch('/book.epub')
-            if (!res.ok) throw new Error(`book fetch failed: ${res.status}`)
-            const blob = await res.blob()
-            configure({ useWebWorkers: false })
-            const reader = new ZipReader(new BlobReader(blob))
-            const entries = await reader.getEntries()
-            const map = new Map(entries.map(e => [e.filename, e]))
-            const load = f => (name, ...args) =>
-                map.has(name) ? map.get(name).getData(new f(...args)) : null
-            const book = await new EPUB({
-                loadText: load(TextWriter),
-                loadBlob: name => map.has(name) ? map.get(name).getData(new BlobWriter()) : null,
-                getSize: name => map.get(name)?.uncompressedSize ?? 0,
-                sha1,
-            }).init()
+            const book = config.format === 'mobi' ? await openMOBI() : await openEPUB()
             await view.open(book)
             sectionHrefs = (book.sections ?? []).map(s => s.id ?? null)
             applySettings(config.settings)
