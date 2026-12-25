@@ -50,10 +50,10 @@ public struct BookResourceResolver: Sendable {
 
         switch path {
         case "book.epub":
-            // Library files are immutable post-import: memory-map instead of reading the
-            // whole (potentially large) EPUB into unmapped heap memory.
-            guard let data = try? Data(contentsOf: bookFileURL, options: .mappedIfSafe) else { return nil }
-            return Response(data: data, mimeType: "application/epub+zip")
+            return bookFile(mime: "application/epub+zip")
+        case "book":
+            // Format-neutral route: the bridge decides how to parse the bytes.
+            return bookFile(mime: "application/octet-stream")
         case "index.html":
             return bundled("ReaderAssets/reader.html", mime: "text/html")
         case "bridge.js":
@@ -64,6 +64,13 @@ public struct BookResourceResolver: Sendable {
             return bundled("Vendor/foliate-js/" + path.dropFirst("vendor/foliate-js/".count),
                            mime: mime)
         }
+    }
+
+    private func bookFile(mime: String) -> Response? {
+        // Library files are immutable post-import: memory-map instead of reading the
+        // whole (potentially large) book into unmapped heap memory.
+        guard let data = try? Data(contentsOf: bookFileURL, options: .mappedIfSafe) else { return nil }
+        return Response(data: data, mimeType: mime)
     }
 
     private func bundled(_ relativePath: String, mime: String) -> Response? {
