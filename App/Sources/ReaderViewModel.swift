@@ -32,12 +32,14 @@ final class ReaderViewModel: NavigatorDelegate {
     }
 
     // Capability flags for the UI (so ReaderScreen shows/hides chrome per navigator kind).
-    var canSelectText: Bool { navigator is TextSelectable }
     var canSearch: Bool { navigator is Searchable }
     var canConfigureAppearance: Bool { navigator is AppearanceConfigurable }
 
     private let bookID: UUID
     private let formatID: UUID
+    /// The book's catalogue title, used when the navigator has none to offer (comics never do;
+    /// many PDFs carry no title attribute).
+    private let catalogueTitle: String?
     private let readingState: ReadingStateStore
     private let annotationStore: AnnotationStore
     private var lastLocator: Locator?
@@ -58,6 +60,7 @@ final class ReaderViewModel: NavigatorDelegate {
               let type = FormatType(rawValue: format.formatType) else { return nil }
         self.bookID = bookID
         self.formatID = formatUUID
+        self.catalogueTitle = (try? store.fetchBook(bookID))?.title
         self.readingState = readingState
         self.annotationStore = annotationStore
         self.settings = ReaderSettingsStore.load()
@@ -104,7 +107,8 @@ final class ReaderViewModel: NavigatorDelegate {
     }
 
     private func pushAnnotationsToReader(_ annotations: [Annotation]) {
-        // Idempotent: the bridge keys overlays by CFI, so re-adding is a redraw, not a dupe.
+        // Idempotent: navigators key overlays by anchor (EPUB: CFI; PDF: annotation id), so
+        // re-adding is a redraw, not a dupe.
         guard let annotatable = navigator as? RangeAnnotatable else { return }
         for a in annotations where a.kind != .bookmark { annotatable.addAnnotation(a) }
     }
@@ -122,7 +126,8 @@ final class ReaderViewModel: NavigatorDelegate {
     // (spec: the DB, not the web view, is the source of truth).
 
     func navigatorDidLoad(title: String?, toc: [TOCItem]) {
-        self.title = title
+        let navigatorTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.title = (navigatorTitle?.isEmpty == false) ? navigatorTitle : catalogueTitle
         self.toc = toc
         pushAnnotationsToReader(annotations)   // draw whatever is already loaded
     }
@@ -252,10 +257,10 @@ final class ReaderViewModel: NavigatorDelegate {
     // Decide existence against the DB directly rather than the in-memory `annotations` array:
     // that array only refreshes via the async `observeAnnotations` round-trip, so two rapid
     // (synchronous, back-to-back) toggle calls would both read the same pre-toggle snapshot
-    // and both create a new bookmark at the same CFI. `annotationStore.annotations` does a
+    // and both create a new bookmark at the same anchor. `annotationStore.annotations` does a
     // synchronous read through the same `DatabaseWriter` used to persist, so it is guaranteed
     // to observe a write that already returned — making the create/delete decision (and thus
-    // idempotency by CFI) DB-true instead of cache-true. Reusing this existing store method
+    // idempotency by `anchorKey`) DB-true instead of cache-true. Reusing this existing store method
     // (rather than adding a new boolean-only `bookmarkExists`) also hands back the persisted
     // annotation itself, which the delete path needs anyway.
     private func bookmarkedAnnotation(at key: String) -> Annotation? {
