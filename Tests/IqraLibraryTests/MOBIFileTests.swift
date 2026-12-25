@@ -113,6 +113,53 @@ final class MOBIFileTests: XCTestCase {
         XCTAssertEqual(strings(file.primary.exth[100]), ["Ada"])
     }
 
+    func testEXTHRecordRunningPastRecordZeroEndsParsing() throws {
+        var exth = Data("EXTH".utf8)
+        exth.append(contentsOf: bigEndian(32))
+        exth.append(contentsOf: bigEndian(2))
+        exth.append(contentsOf: bigEndian(100))
+        exth.append(contentsOf: bigEndian(8 + 3))
+        exth.append(contentsOf: "Ada".utf8)
+        exth.append(contentsOf: bigEndian(100))
+        exth.append(contentsOf: bigEndian(.max))
+        var fixture = MOBIFixture()
+        fixture.rawEXTHOverride = exth
+        XCTAssertEqual(try open(fixture).primary.exth[100]?.count, 1)
+    }
+
+    func testWrongMagicIsCorrupt() {
+        let data = patched(MOBIFixture().data(), at: 60, with: Array("TEXtREAd".utf8))
+        XCTAssertThrowsError(try open(data)) {
+            XCTAssertEqual($0 as? MOBIFile.ParseError, .corrupt)
+        }
+    }
+
+    func testLastRecordOffsetPastEndOfFileIsCorrupt() {
+        var fixture = MOBIFixture()
+        fixture.cover = Data("image".utf8) // records 0...2
+        let valid = fixture.data()
+        let data = patched(valid, at: offsetEntry(2), with: bigEndian(UInt32(valid.count + 1)))
+        XCTAssertThrowsError(try open(data)) {
+            XCTAssertEqual($0 as? MOBIFile.ParseError, .corrupt)
+        }
+    }
+
+    func testOffsetTableRunningPastEndOfFileIsCorrupt() {
+        var fixture = MOBIFixture()
+        fixture.cover = Data("image".utf8) // records 0...2
+        // Cut after the third entry's offset field, leaving its other four bytes missing.
+        let length = offsetEntry(2) + 4
+        var data = fixture.data().prefix(length)
+        // Record 0 is laid over the file's start so that only the table itself is wrong.
+        data = patched(data, at: 16, with: Array("MOBI".utf8) + bigEndian(4))
+        data = patched(data, at: offsetEntry(0), with: bigEndian(0))
+        data = patched(data, at: offsetEntry(1), with: bigEndian(UInt32(length)))
+        data = patched(data, at: offsetEntry(2), with: bigEndian(UInt32(length)))
+        XCTAssertThrowsError(try open(data)) {
+            XCTAssertEqual($0 as? MOBIFile.ParseError, .corrupt)
+        }
+    }
+
     func testKF8BoundaryIgnoredWhenInvalid() throws {
         // 9_999 is out of range, 0xFFFFFFFF means "none", 1 is a text record.
         for boundary: UInt32 in [9_999, 0xFFFF_FFFF, 1] {
