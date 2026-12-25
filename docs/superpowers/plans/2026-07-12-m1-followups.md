@@ -99,8 +99,9 @@ deliberately left out; it is not built for any format.
 
 ## M5 deferred
 
-- **No automated coverage** for combined MOBI+KF8 files, HUFF/CDIC
-  compression, fixed-layout KF8, or real DRM files.
+- **No automated coverage** for real combined MOBI 6 + KF8 files (only
+  synthetic header-level tests), HUFF/CDIC compression, fixed-layout KF8, or
+  real DRM-protected files.
 - **Quarantine reasons show raw enum names** in the UI.
 - **A KF8 with no EXTH is quarantined** as unsupported.
 - **Reader DRM guard is lenient on malformed headers** (`bridge.js`): a
