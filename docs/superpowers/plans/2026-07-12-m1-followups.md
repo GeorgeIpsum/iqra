@@ -84,6 +84,51 @@ updates → quit mid-book → relaunch → reopen → position restored (± one 
 appearance popover applies dark theme + larger text live → switch to Scroll
 layout → TOC navigates to a chapter. On iOS Simulator: same book, swipe, rotate.
 
+## M5 (branch m5-mobi)
+
+M5 shipped MOBI 6 (`.mobi`, `.prc`, `.azw`) and KF8 (`.azw3`) support. Import
+reads title, authors, publisher, description, language, ISBN and cover.
+DRM quarantines as `drmProtected`; unsupported compression or a KF8 with no
+EXTH as `unsupportedFormat`; corrupt files as `corruptContainer`. The reader
+offers the same capabilities as EPUB (pagination, appearance, TOC, highlights,
+notes, bookmarks, in-book search, position restore). Annotation re-anchoring
+across reopen is proven by tests on a synthetic MOBI 6 and on a real KF8 file
+from a local, uncommitted sample folder. Duplicate matching stays ISBN-only
+(owner decision 2026-12-25). Library-wide content search (FTS) was
+deliberately left out; it is not built for any format.
+
+## M5 deferred
+
+- **No automated coverage** for combined MOBI+KF8 files, HUFF/CDIC
+  compression, fixed-layout KF8, or real DRM files.
+- **Quarantine reasons show raw enum names** in the UI.
+- **A KF8 with no EXTH is quarantined** as unsupported.
+- **Reader DRM guard is lenient on malformed headers** (`bridge.js`): a
+  malformed EXTH 121 (non-4-byte payload) or a short EXTH record reads as
+  "not encrypted", so a deliberately crafted file could bypass this
+  second-layer check. The import check is separate.
+- **Bridge EXTH walk is bounded by file size,** not by record 0.
+- **Header-record copies in `MOBIFile` have no size cap** beyond file size.
+- **Identifier de-duplication in `MOBIMetadataExtractor` is quadratic** in the
+  number of distinct identifiers.
+- **KF8 tests run only where the local sample folder exists**
+  (`IQRA_SAMPLES_DIR` or `~/Downloads/iqra-samples`).
+- **Alice `.azw3` sample cover** is a much smaller image than its `.mobi`
+  twin — check visually.
+- A pre-existing flaky EPUB annotation test was fixed (test-only) during M5.
+
+## Manual smoke test — M5 OWED (MOBI + AZW3)
+
+Not yet run. Through the real macOS build, import the eight samples from
+`~/Downloads/iqra-samples`: covers and titles appear; `Sway.mobi` +
+`Sway.azw3` prompt to attach (shared ISBN); the other three books appear
+twice. Open one `.mobi` and one `.azw3`: pages turn, progress % moves,
+Appearance changes text size and theme live, Contents jumps to a chapter,
+select → highlight → note, bookmark, Find a word → tap a result, quit +
+relaunch → position, highlight, note and bookmark restored. Open `Around the
+World in 28 Languages` and page through several scripts. Open
+`famouspaintings` and confirm images render. Record results here.
+
 ## Noted for M6 (polish toward parity) — decided 2026-12-25
 
 - **A settings screen.** The app has no preferences window (macOS) or
@@ -172,7 +217,8 @@ windowed pager. These remain open:
   doesn't support cheap random-access reads. The viewer/cache/model layers
   are already format-agnostic, so this is a clean later add, not a
   redesign.
-- **MOBI:** still open, targeted for M5.
+- ~~**MOBI:** still open, targeted for M5.~~
+  **DONE (M5)** — see "M5 (branch m5-mobi)" below.
 - **PDF dark-mode page inversion:** deferred — dark mode currently only
   swaps the reader chrome background, not the rendered page content (no
   per-pixel inversion/recoloring of the PDF page itself).

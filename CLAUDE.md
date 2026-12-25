@@ -22,9 +22,14 @@ before making structural decisions. Key locked decisions:
   UI gating chrome by conformance check. EPUB via foliate-js in
   WKWebView, vendored at pin `78914ae`, supports highlights in 5
   Books-style colors, sticky notes, bookmarks, and in-book full-text
-  search; PDF via PDFKit ships read/spread/TOC/search/text-highlights+
-  notes/bookmarks; CBZ comics ship a paged image viewer with position
-  and bookmarks. CBR and MOBI remain pending). Annotations persist
+  search; MOBI/AZW3 (MOBI 6 and KF8) open in the same reflowable reader
+  with the EPUB capabilities, via foliate's `mobi.js` + `fflate.js`
+  vendored at the same pin, with metadata and cover read natively at
+  import (PalmDB/MOBI/EXTH) and DRM-protected files quarantined; PDF via
+  PDFKit ships read/spread/TOC/search/text-highlights+notes/bookmarks;
+  CBZ comics ship a paged image viewer with position and bookmarks. CBR
+  remains pending, and library-wide content search (FTS) is not built for
+  any format). Annotations persist
   in the `annotation` table via `AnnotationStore` (range-CFI anchoring
   with text-context fallback, apply-seq versioning, tombstone deletes).
 - GRDB/SQLite persistence, records shaped for CloudKit (CKSyncEngine
