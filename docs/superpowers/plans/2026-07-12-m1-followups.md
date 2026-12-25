@@ -84,6 +84,20 @@ updates → quit mid-book → relaunch → reopen → position restored (± one 
 appearance popover applies dark theme + larger text live → switch to Scroll
 layout → TOC navigates to a chapter. On iOS Simulator: same book, swipe, rotate.
 
+## Noted for M6 (polish toward parity) — decided 2026-12-25
+
+- **A settings screen.** The app has no preferences window (macOS) or
+  settings page (iOS); reader appearance is the only stored setting. M6
+  builds the first one. Known tenants: more themes, the PDF two-page-spread
+  toggle (deferred from M4), and the duplicate-matching rule below.
+- **User-selectable duplicate matching.** M5 keeps matching ISBN-only (owner
+  decision). M6 adds a setting, at least "ISBN only" versus "ISBN or UUID":
+  the rule itself is one condition in `ImportPipeline.dedupe` (it skips
+  `"uuid"` identifiers today) plus tests for both modes. A "same title and
+  author" option is a larger slice (normalisation, false positives) and is
+  optional. The setting affects future imports only; merging books already
+  imported as duplicates is a separate, bigger feature.
+
 ## Before first user-visible release (pre-release schema edits are free)
 
 - **Plan-level decision:** `identifier` / `book_contributor` / `book_tag` lack
